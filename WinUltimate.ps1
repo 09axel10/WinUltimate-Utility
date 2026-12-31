@@ -9,7 +9,7 @@ param([switch]$Preview, [switch]$Load, [switch]$Clean)
 $ErrorActionPreference = 'Stop'
 $script:DataDir = Join-Path $env:ProgramData 'WinUltimate'
 $script:SkipUserSettings = $false
-$script:Version = '1.0.0'
+$script:Version = '1.0.1'
 $script:ScanNotes = @()
 $script:Catalog = New-Object System.Collections.ArrayList
 
@@ -532,6 +532,7 @@ function Initialize-BackCatalog {
     $g = 'Windows features'
     Add-Back $g feature '.NET Framework 3.5' 'NetFx3' 'Needed by some older games and programs'
     Add-Back $g feature 'DirectPlay' 'DirectPlay' 'Needed by some very old games'
+    Add-Back $g feature 'Print to PDF' 'Printing-PrintToPDFServices-Features' 'Saves any page as a PDF; Printing and scanning must be on'
     Add-Back $g feature 'Windows Media Player (classic)' 'WindowsMediaPlayer' 'Some older games play video with it'
     Add-Back $g feature 'Windows Sandbox' 'Containers-DisposableClientVM' 'Try programs safely; can lower FPS and upset some anti-cheats'
     Add-Back $g feature 'Hyper-V' 'Microsoft-Hyper-V-All' 'Virtual machines; can lower FPS and upset some anti-cheats'
