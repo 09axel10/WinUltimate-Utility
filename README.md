@@ -19,7 +19,7 @@ Windows may warn you because the files come from the internet. You can read all 
 - **Add back**: reinstalls apps and turns features on again, even if another tool removed them.
 - **Uninstall programs**: removes several programs one after another with their own uninstallers, then shows folders and registry entries they left behind.
 - **Disk space**: shows which folders and files take up the most room. It never deletes anything.
-- **Check and repair**: fix the internet connection, Windows Update, broken icons and the Microsoft Store; health report, duplicate files, browser extensions, virus scan, drive check, Windows repair; choose a DNS server, back up drivers, update apps.
+- **Check and repair**: fix the internet connection, Windows Update, broken icons and the Microsoft Store; health report, duplicate files, browser extensions, virus scan, drive check, Windows repair; a smoothness check and a slow startup report; choose a DNS server, back up drivers, update apps.
 - **Settings**: daily automatic cleaning, saving your choices to a file, folders that are never cleaned, extra cleaning rules, and a history.
 
 You only see options that fit your PC. Windows 10, Windows 11, laptops, desktops and company PCs get different lists.
@@ -75,7 +75,7 @@ powershell -ExecutionPolicy Bypass -File WinUltimate.ps1 -Clean     # everyday c
 ## Known limits
 
 - Tested on Windows 11 Pro. The Windows 10, laptop and company PC lists were tested by simulation only, so please report problems.
-- Undo everything, reinstalling apps, uninstalling real programs, restore points, and the repair, icon, Store, DNS, virus scan and update tools have not been tested on many PCs yet. Start with a few items and make a backup.
+- Undo everything, reinstalling apps, uninstalling real programs, restore points, and the repair, icon, Store, DNS, driver backup, virus scan and update tools have not been tested on many PCs yet. Start with a few items and make a backup.
 - Does not work in Windows S mode, on Windows Server, or where a company blocks PowerShell scripts.
 - The text is in English only.
 

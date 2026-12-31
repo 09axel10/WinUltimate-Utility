@@ -16,7 +16,7 @@ if (-not ($Preview -or $Load -or $Clean) -and [Environment]::OSVersion.Version.B
 }
 $script:DataDir = Join-Path $env:ProgramData 'WinUltimate'
 $script:SkipUserSettings = $false
-$script:Version = '1.2.0'
+$script:Version = '1.3.0'
 $script:ScanNotes = @()
 $script:Catalog = New-Object System.Collections.ArrayList
 
@@ -38,7 +38,7 @@ function Get-PcInfo {
     @{ Build = $build; Win11 = $build -ge 22000; Laptop = $c.PCSystemType -eq 2; Work = [bool]$c.PartOfDomain; User = $c.UserName; Server = $kind -ne 1 }
 }
 $script:OnlyOn = @{
-    win11   = 'Classic right-click menu', 'Start lists all apps by name', 'File Explorer does not wait in the background', 'Compact File Explorer', 'Taskbar icons on the left', 'More pins in Start', 'End task from the taskbar', 'Hide Gallery and Home in File Explorer', 'Hide Recommended in Start',
+    win11   = 'Classic right-click menu', 'Smoother games in a window', 'Start lists all apps by name', 'File Explorer does not wait in the background', 'Compact File Explorer', 'Taskbar icons on the left', 'More pins in Start', 'End task from the taskbar', 'Hide Gallery and Home in File Explorer', 'Hide Recommended in Start',
               'Snap layouts on the maximize button', 'Layout bar when dragging a window up', 'Phone panel in Start', 'Resume from phone', 'Windows control of RGB lighting', 'Battery percentage on the taskbar'
     win10   = 'Cortana, People, Meet Now and News on the taskbar', 'Smaller taskbar buttons'
     laptop  = 'Battery percentage on the taskbar'
@@ -202,6 +202,8 @@ function Initialize-Catalog {
     Add-Item2 'You decide' reg 'Lock screen' "$pol\Windows\Personalization|NoLockScreen|1" 'Goes straight to sign-in; you still need your PIN'
 
     Add-Item2 'You decide' app 'Store versions of Spotify, Netflix and social apps' 'SpotifyAB.SpotifyMusic','4DF9E0F8.Netflix','BytedancePte.Ltd.TikTok','Facebook.InstagramBeta','Microsoft.Whiteboard' 'Skip this if you use one of them'
+    Add-Item2 'You decide' reg 'Chrome running in the background' 'HKLM:\SOFTWARE\Policies\Google\Chrome|BackgroundModeEnabled|0' 'Closes fully when you close it; Chrome will say it is managed' @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe", "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe")
+    Add-Item2 'You decide' reg 'Brave running in the background' 'HKLM:\SOFTWARE\Policies\BraveSoftware\Brave|BackgroundModeEnabled|0' 'Closes fully when you close it; Brave will say it is managed' @("$env:ProgramFiles\BraveSoftware\Brave-Browser\Application\brave.exe", "$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\Application\brave.exe")
     Add-Item2 'You decide' reg 'Chrome AI model download' 'HKLM:\SOFTWARE\Policies\Google\Chrome|GenAILocalFoundationalModelSettings|1' 'Saves about 4 GB; Chrome will say it is managed' "$env:LOCALAPPDATA\Google\Chrome\User Data"
     Add-Item2 'You decide' reg 'Chrome AI features' @('GeminiSettings|1', 'AIModeSetting|1', 'SearchContentSharingSettings|1', 'HelpMeWriteSettings|2', 'HistorySearchSettings|2', 'CreateThemesSettings|2', 'DevToolsGenAiSettings|2', 'FindAndFillWithGeminiSettings|2', 'TabCompareSettings|2' | ForEach-Object { "HKLM:\SOFTWARE\Policies\Google\Chrome|$_" }) 'Gemini, AI Mode and writing help; Chrome will say it is managed' "$env:LOCALAPPDATA\Google\Chrome\User Data"
     Add-Item2 'You decide' reg 'Edge collections and game panel' "$pol\Edge|EdgeCollectionsEnabled|0","$pol\Edge|GamerModeEnabled|0" 'Saved collections are hidden, not deleted' "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
@@ -262,6 +264,8 @@ function Initialize-Catalog {
     Add-Item2 $f reg 'Drive letters before drive names' "$cv\Explorer|ShowDriveLettersFirst|4" 'Shows (C:) Windows instead of Windows (C:)'
     Add-Item2 $f reg 'File Explorer does not wait in the background' "$adv|ShouldPrelaunchFileExplorer|0" 'Uses less memory; the first window opens a bit slower'
     Add-Item2 $f reg 'Graphics card plans its own work' "$ccs\Control\GraphicsDrivers|HwSchMode|2" 'Can lower delay in games; for newer graphics cards'
+    Add-Item2 $f dxpref 'Smoother games in a window' 'SwapEffectUpgradeEnable' 'Less delay in DirectX 10 and 11 games that do not run full screen'
+    Add-Item2 $f dxpref 'Variable refresh rate for more games' 'VRROptimizeEnable' 'Only does something if your screen supports it'
     Add-Item2 $f pua 'Block unwanted programs' 'unwanted programs' 'Windows Defender stops adware and bundled junk' "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
     Add-Item2 $f reg 'Taskbar click opens the last window' "$adv|LastActiveClick|1" 'When a program has several windows open'
     Add-Item2 $f reg 'No power saving for background programs' "$ccs\Control\Power\PowerThrottling|PowerThrottlingOff|1" 'For desktops; uses more power'
@@ -394,7 +398,7 @@ function Update-Scan {
     $script:ScanNotes = @(); Start-Questions
     try {
         $script:Apps = @(Get-InstalledAppNames -NoNew)
-        Read-SavedValues; $script:Pua = Get-PuaState
+        Read-SavedValues; $script:Pua = Get-PuaState; Update-OtherServices
         $script:Capabilities = @(); $script:CapabilitiesOff = @(); $script:Reserved = $false; $script:ReservedOff = $false; $script:MemoryOff = $false
         if (Test-Admin) {
             $script:MemoryOff = (Read-Part 'memory compression' { (Get-MMAgent).MemoryCompression }) -eq $false
@@ -415,8 +419,44 @@ function Update-Scan {
 # 0 is off, 1 is on, 2 only reports. Nothing when another antivirus is in charge.
 function Get-PuaState { try { [int](Get-CimInstance -Namespace root/Microsoft/Windows/Defender -ClassName MSFT_MpPreference -Property PUAProtection -ErrorAction Stop).PUAProtection } catch { $null } }
 function Set-PuaState([int]$State) { if ($State -notin 0, 1, 2) { throw 'Bad value' }; Set-MpPreference -PUAProtection $State; $script:Pua = Get-PuaState; if ($script:Pua -ne $State) { throw 'Windows Defender kept its own setting' } }
+# Windows keeps several graphics choices in one line of text, such as "AutoHDREnable=1;VRROptimizeEnable=0;". The others must survive.
+$script:DxKey = 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'
+function Get-DxPref($Name) { $m = [regex]::Match("$(Get-RegValue $script:DxKey 'DirectXUserGlobalSettings')", "(?:^|;)\s*$Name=([^;]*)"); if ($m.Success) { $m.Groups[1].Value } }
+function Set-DxPref($Name, $Value) {
+    if ($Name -notin 'SwapEffectUpgradeEnable', 'VRROptimizeEnable' -or ($null -ne $Value -and "$Value" -notin '0', '1')) { throw 'Bad value' }
+    $parts = @("$(Get-RegValue $script:DxKey 'DirectXUserGlobalSettings')" -split ';' | Where-Object { $_.Trim() -and $_ -notmatch "^\s*$Name=" }); if ($null -ne $Value) { $parts += "$Name=$Value" }
+    Set-RegValue $script:DxKey 'DirectXUserGlobalSettings' $(if ($parts) { ($parts -join ';') + ';' } else { $null })
+}
+# ---- Services of programs you installed
+$script:KeepServices = 'anti-?virus|malware|security|defender|firewall|endpoint|avast|avira|bitdefender|kaspersky|mcafee|norton|symantec|gen digital|sophos|trend ?micro|f-secure|webroot|crowdstrike|sentinel|panda|vpn|wireguard|tailscale|zerotier|mullvad|warp|anti-?cheat|vanguard|riot|battleye|faceit|nvidia|radeon|advanced micro|realtek|audio|bluetooth|touchpad|synaptics|fingerprint|vmware|virtualbox|docker|postgres|mysql|mariadb|backup|veeam|acronis|macrium|driver|encrypt|password|smart ?card|remote|teamviewer|anydesk|\b(avg|eset|amd|intel|sql|elan|hp|dell|lenovo|asus|acer|msi)\b'
+# Only what starts by itself. Everything inside the Windows folder belongs to Windows or to your hardware and is left out.
+$script:ServiceKey = 'HKLM:\SYSTEM\CurrentControlSet\Services'
+function Get-OtherServices {
+    $root = Get-Item -LiteralPath $script:ServiceKey; $mine = @($script:Catalog | Where-Object Kind -eq 'svc' | ForEach-Object Targets)
+    $needed = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase); $found = @()
+    foreach ($n in $root.GetSubKeyNames()) {
+        try { $k = $root.OpenSubKey($n) } catch { continue }; if (-not $k) { continue }
+        try {
+            foreach ($d in $k.GetValue('DependOnService')) { if ($d) { [void]$needed.Add("$d") } }
+            if ($k.GetValue('Type') -notin 16, 32, 272, 288 -or ($k.GetValue('Start') -ne 2 -and -not $script:Saved.ContainsKey($n)) -or $n -in $mine) { continue }
+            $file = "$(Get-ProgramPath "$($k.GetValue('ImagePath'))")"
+            if ($file -notmatch '^[A-Za-z]:\\' -or $file.StartsWith("$env:SystemRoot\", [StringComparison]::OrdinalIgnoreCase)) { continue }
+            $maker = try { [Diagnostics.FileVersionInfo]::GetVersionInfo($file).CompanyName } catch { }
+            $show = try { (New-Object ServiceProcess.ServiceController $n).DisplayName } catch { }; if (-not $show) { $show = $n }
+            if ($maker -match '^Microsoft' -or "$n $show $maker" -match $script:KeepServices) { continue }
+            $found += [pscustomobject]@{ Name = $n; Show = $show; Maker = "$maker".Trim() }
+        } finally { $k.Close() }
+    }
+    $root.Close(); $found | Where-Object { -not $needed.Contains($_.Name) } | Sort-Object Show
+}
+function Update-OtherServices {
+    foreach ($i in @($script:Catalog | Where-Object Kind -eq 'bgsvc')) { $script:Catalog.Remove($i) }
+    foreach ($x in @(Read-Part 'services of other programs' { Get-OtherServices })) {
+        Add-Item2 'Other services' bgsvc $x.Show $x.Name $(if ($x.Maker) { "By $($x.Maker). Updates may wait until you open the program" } else { 'Updates may wait until you open the program' }); $script:Catalog[$script:Catalog.Count - 1].Id = "bgsvc/$($x.Name)"
+    }
+}
 function Test-Protected($Kind, $Target) {
-    ($Kind -eq 'svc' -and $Target -match $script:ProtectedServices) -or ($Kind -eq 'app' -and $Target -match $script:ProtectedApps)
+    ($Kind -eq 'bgsvc' -and $Target -match $script:ProtectedServices) -or ($Kind -eq 'svc' -and $Target -match $script:ProtectedServices) -or ($Kind -eq 'app' -and $Target -match $script:ProtectedApps)
 }
 # The parts of an item that still need changing on this PC.
 function Get-Pending($Item) {
@@ -435,6 +475,8 @@ function Get-Pending($Item) {
             'power'      { (Get-PowerPlan) -ne $script:FastPlan }
             'reserved'   { $script:Reserved }
             'pua'        { $script:Pua -in 0, 2 }
+            'dxpref'     { -not $script:SkipUserSettings -and (Get-DxPref $t) -ne '1' }
+            'bgsvc'      { (Get-ServiceStart $t) -in 'auto', 'delayed-auto' }
             'reg'        {
                 $p, $n, $v = Split-Setting $t
                 if ($script:SkipUserSettings -and $p -like 'HKCU:*') { $false }
@@ -453,6 +495,8 @@ function Invoke-Target($Item, $Target, $UndoFile) {
         'reg' { $p, $n, $v = Split-Setting $Target; Get-RegValue $p $n }
         'power' { Get-PowerPlan }
         'pua' { Get-PuaState }
+        'dxpref' { Get-DxPref $Target }
+        'bgsvc' { Get-ServiceStart $Target }
         default { $null }
     }
     if ($null -eq $old) { $old = $null }  # PowerShell's "no output" would be saved as {} instead of null
@@ -471,12 +515,15 @@ function Invoke-Target($Item, $Target, $UndoFile) {
         'reserved'   { [void](Set-WindowsReservedStorageState -State Disabled) }
         'power'      { Set-PowerPlan $script:FastPlan }
         'pua'        { Set-PuaState 1 }
+        'dxpref'     { Set-DxPref $Target '1' }
+        'bgsvc'      { Set-ServiceStart $Target 'demand' }
         'cleanup'    { [void](& dism.exe /Online /Cleanup-Image /StartComponentCleanup /NoRestart); if ($LASTEXITCODE -notin 0, 3010) { throw "DISM failed ($LASTEXITCODE)" } }
     }
 }
 function Undo-Record($Rec) {
     # Only things in this program's own list can be changed, so an edited undo file cannot aim elsewhere.
     $item = $script:Catalog | Where-Object { $_.Id -eq $Rec.Id -and $_.Targets -contains $Rec.Target } | Select-Object -First 1
+    if (-not $item -and $Rec.Id -like 'bgsvc/*' -and $null -eq (Get-ServiceStart $Rec.Target)) { return }  # that program was uninstalled
     if (-not $item) { throw "Unknown undo entry: $($Rec.Id)" }
     switch ($item.Kind) {
         'svc'        { Set-ServiceStart $Rec.Target $Rec.Old }
@@ -488,6 +535,8 @@ function Undo-Record($Rec) {
         'reserved'   { [void](Set-WindowsReservedStorageState -State Enabled) }
         'power'      { Set-PowerPlan $Rec.Old }
         'pua'        { Set-PuaState $Rec.Old }
+        'dxpref'     { Set-DxPref $Rec.Target $Rec.Old }
+        'bgsvc'      { Set-ServiceStart $Rec.Target $Rec.Old }
         'app'        { return "Use Add back for: $($Rec.Target)" }
     }
 }
@@ -504,7 +553,7 @@ function Invoke-Strip($Items, [scriptblock]$Report) {
     # Look again: Windows sometimes reports success and keeps the old state.
     & $Report 'checking the result'
     if ($Items | Where-Object Kind -eq 'app') { $script:Apps = @(Get-InstalledAppNames) }
-    foreach ($i in $Items | Where-Object Kind -in 'power', 'app', 'svc', 'task', 'reg', 'hibernate', 'pua') {
+    foreach ($i in $Items | Where-Object Kind -in 'power', 'app', 'svc', 'task', 'reg', 'hibernate', 'pua', 'dxpref', 'bgsvc') {
         foreach ($t in @(Get-Pending $i)) { if (-not ($bad -like "$($i.Name) - $($t):*")) { $bad += "$($i.Name) - $($t): Windows kept it" } }
     }
     Save-Choices (@($script:Choices) + @($Items | Where-Object { $_.Kind -ne 'cleanup' -and -not @($bad -like "$($_.Name) - *").Count } | ForEach-Object Id))
@@ -677,6 +726,8 @@ function Get-Missing($Item) {
             'reserved'   { $script:ReservedOff }
             'memory'     { $script:MemoryOff }
             # Turning this off is only offered when this app turned it on.
+            'dxpref'     { -not $script:SkipUserSettings -and (Get-DxPref $t) -eq '1' -and $script:Saved.ContainsKey($t) -and "$($script:Saved[$t])" -ne '1' }
+            'bgsvc'      { (Get-ServiceStart $t) -eq 'demand' -and $script:Saved.ContainsKey($t) -and $script:Saved[$t] -in 'auto', 'delayed-auto' }
             'pua'        { $script:Pua -eq 1 -and $script:Saved.ContainsKey($t) -and $script:Saved[$t] -in 0, 2 }
             'power'      { (Get-PowerPlan) -eq $script:FastPlan }
             'store'      { $script:Apps -notcontains 'Microsoft.WindowsStore' }
@@ -721,6 +772,8 @@ function Restore-Target($Item, $Target) {
         'hibernate'  { & powercfg.exe /hibernate on; if ($LASTEXITCODE) { throw 'powercfg failed' } }
         'reserved'   { [void](Set-WindowsReservedStorageState -State Enabled) }
         'pua'        { Set-PuaState $script:Saved[$Target] }
+        'dxpref'     { Set-DxPref $Target $script:Saved[$Target] }
+        'bgsvc'      { Set-ServiceStart $Target $script:Saved[$Target] }
         'memory'     { Enable-MMAgent -MemoryCompression }
         'power'      { Set-PowerPlan $(if ($script:Saved["$Target"]) { $script:Saved["$Target"] } else { '381b4222-f694-41f0-9685-ff5bb260df2e' }) }
         'store'      { Start-Process wsreset.exe -ArgumentList '-i' -WindowStyle Hidden }
@@ -740,7 +793,7 @@ function Invoke-AddBack($Items, [scriptblock]$Report) {
     if ($back) { $gone = @($script:Catalog | Where-Object { @($_.Targets | Where-Object { $_ -in $back }).Count } | ForEach-Object Id); Save-Choices @($script:Choices | Where-Object { $_ -notin $gone }) }
     & $Report 'checking the result'
     if ($Items | Where-Object Kind -eq 'addapp') { $script:Apps = @(Get-InstalledAppNames) }
-    foreach ($i in $Items | Where-Object Kind -in 'svc', 'task', 'reg', 'hibernate', 'power', 'startup', 'addapp', 'addprogram') {
+    foreach ($i in $Items | Where-Object Kind -in 'svc', 'task', 'reg', 'hibernate', 'power', 'startup', 'addapp', 'addprogram', 'dxpref', 'bgsvc') {
         if (-not ($bad -like "$($i.Name):*") -and @(Get-Missing $i).Count) { $bad += "$($i.Name): Windows kept it off or it is still installing" }
     }
     [pscustomobject]@{ Changed = $ok; Failed = $bad }
@@ -779,6 +832,26 @@ namespace WinUlt {
     public string Name { get; set; } public string Note { get; set; } public string Right { get; set; } public string Icon { get; set; }
     public Section Section { get; set; } public object Item { get; set; } public bool Warn { get; set; } public bool IsTool { get; set; } public long Size { get; set; } public double Share { get; set; } public bool HasShare { get; set; }
     public bool On { get { return on; } set { if (on == value) return; on = value; if (PropertyChanged != null) PropertyChanged(this, new PropertyChangedEventArgs("On")); } }
+  }
+  // Every screen in use: size, refresh rate now, and the best rate at that size.
+  public class Screen {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Device { public int Size; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Name; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Text; public int Flags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Id; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Key; }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Mode { [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Name; public short Spec, Driver, Size, Extra; public int Fields, X, Y, Turn, Fixed; public short Color, Duplex, YRes, TT, Collate; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Form; public short LogPixels; public int Bits, Width, Height, Flags, Hz, a, b, c, d, e, f, g, h; }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplayDevicesW(string name, uint i, ref Device d, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettingsW(string name, int i, ref Mode m);
+    public string Card; public int Width, Height, Hz, Best;
+    public static List<Screen> All() {
+      var list = new List<Screen>();
+      for (uint i = 0; ; i++) {
+        var d = new Device(); d.Size = Marshal.SizeOf(typeof(Device)); if (!EnumDisplayDevicesW(null, i, ref d, 0)) break;
+        if ((d.Flags & 1) == 0) continue;
+        var m = new Mode(); m.Size = (short)Marshal.SizeOf(typeof(Mode)); if (!EnumDisplaySettingsW(d.Name, -1, ref m)) continue;
+        var s = new Screen { Card = d.Text, Width = m.Width, Height = m.Height, Hz = m.Hz, Best = m.Hz };
+        for (int n = 0; ; n++) { var x = new Mode(); x.Size = m.Size; if (!EnumDisplaySettingsW(d.Name, n, ref x)) break; if (x.Width == s.Width && x.Height == s.Height && x.Hz > s.Best) s.Best = x.Hz; }
+        list.Add(s);
+      }
+      return list;
+    }
   }
   // Lists the files of one cleaning rule. Links are never followed, and a folder that cannot be read is skipped.
   public static class Junk {
@@ -1084,6 +1157,8 @@ function Initialize-CleanCatalog {
 
     $g = 'Checks and repair'
     Add-Clean $g tool 'Health report' 'report' 'Drives, crashes, startup programs and biggest files; changes nothing'
+    Add-Clean $g tool 'Smoothness check' 'smooth' 'Finds what holds this PC back, such as a screen on a low refresh rate; changes nothing'
+    Add-Clean $g tool 'Slow startup report' 'startup' 'Shows how long Windows takes to start and what slows it down; changes nothing'
     Add-Clean $g tool 'Find duplicate files' 'duplicates' 'Lists copies in your own folders; deletes nothing'
     Add-Clean $g tool 'List browser extensions' 'extensions' 'Shows which can read every website you visit; changes nothing'
     Add-Clean $g tool 'Quick virus scan' 'scan' 'Updates Windows Defender, then scans; a few minutes'
@@ -1438,6 +1513,84 @@ function Get-OwnFiles($Folders, [long]$MinSize, [int]$Seconds) {
         foreach ($s in $subs) { if (-not ($s.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $todo.Push($s) } }
     }
 }
+# ---- What makes this PC less smooth than it could be
+function Get-SmoothFacts {
+    Add-Native; $ask = { param($c) try { @(& $c) } catch { @() } }
+    $os = Get-CimInstance Win32_OperatingSystem -Property LastBootUpTime, TotalVisibleMemorySize, FreePhysicalMemory
+    $system = & $ask { Get-Partition -DriveLetter $env:SystemDrive[0] -ErrorAction Stop | Get-Disk -ErrorAction Stop | Get-PhysicalDisk -ErrorAction Stop }
+    Step-Window
+    @{
+        Laptop = $script:PC.Laptop; Up = ((Get-Date) - $os.LastBootUpTime).TotalDays; Memory = [long]$os.TotalVisibleMemorySize * 1KB; Free = [long]$os.FreePhysicalMemory * 1KB
+        Screens = & $ask { [WinUlt.Screen]::All() }
+        Cards = & $ask { Get-CimInstance Win32_VideoController -Property Name, DriverDate, ConfigManagerErrorCode }
+        Sticks = & $ask { Get-CimInstance Win32_PhysicalMemory -Property Capacity, Speed, ConfiguredClockSpeed, SMBIOSMemoryType, FormFactor }
+        Drives = & $ask { [IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq 'Fixed' -and $_.IsReady } | ForEach-Object { [pscustomobject]@{ Name = $_.Name.TrimEnd('\'); Size = $_.TotalSize; Free = $_.AvailableFreeSpace } } }
+        Disks = & $ask { Get-PhysicalDisk | ForEach-Object { [pscustomobject]@{ Name = $_.FriendlyName; Health = "$($_.HealthStatus)" } } }
+        SystemDisk = "$(@($system)[0].MediaType)"; TrimOff = (Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' 'DisableDeleteNotification') -eq 1
+        Devices = & $ask { Get-CimInstance Win32_PnPEntity -Property Name, ConfigManagerErrorCode | Where-Object { $_.ConfigManagerErrorCode -notin 0, 22, 45 } | ForEach-Object Name }
+        Saver = (Get-PowerPlan) -eq 'a1841308-3541-4fab-bc81-f71556f20b4a'
+    }
+}
+function Get-SmoothReport($F) {
+    $look = @(); $good = @()
+    foreach ($s in $F.Screens) {
+        $at = "$($s.Width) x $($s.Height)"
+        # Windows also calls 59.94 both 59 and 60, so small gaps mean nothing.
+        if ($s.Best - $s.Hz -ge 5) { $look += "Your screen ($at) runs at $($s.Hz) Hz, but $($s.Best) Hz is possible.", '    Settings > System > Display > Advanced display > Choose a refresh rate.' } else { $good += "Screen: $at at $($s.Hz) Hz, the best at this size" }
+        $big = @($F.Cards | Where-Object { $_.Name -match 'NVIDIA|Radeon (RX|Pro)|Intel.*Arc.*[AB]\d{3}' })
+        if (-not $F.Laptop -and $big.Count -and $s.Card -notmatch 'NVIDIA|Radeon (RX|Pro)|Arc' -and $s.Card -match 'Radeon|Intel') { $look += "A screen is plugged into the slower built-in graphics ($($s.Card)).", "    Move its cable to the ports of your $($big[0].Name)." }
+    }
+    foreach ($c in $F.Cards) {
+        if ($c.Name -match 'Microsoft Basic') { $look += 'Windows uses a basic driver for your graphics card, so games and video run badly.', '    Install the driver from NVIDIA, AMD or Intel.'; continue }
+        if ($c.ConfigManagerErrorCode -eq 22 -or -not $c.DriverDate -or $c.Name -notmatch 'NVIDIA|AMD|Radeon|Intel') { continue }
+        $age = ((Get-Date) - $c.DriverDate).TotalDays; $on = $c.DriverDate.ToString('yyyy-MM-dd')
+        if ($age -gt 365) { $look += "The driver of your $($c.Name) is from $on.", '    A newer one can make games faster. Get it from NVIDIA, AMD or Intel.' } else { $good += "Graphics driver: $($c.Name), from $on" }
+    }
+    # Memory that is soldered in (types 27 to 30 and 35) cannot be changed.
+    $m = @($F.Sticks | Where-Object { $_ -and $_.SMBIOSMemoryType -notin 27, 28, 29, 30, 35 }); $gb = [math]::Round($F.Memory / 1GB)
+    if ($m.Count -eq 1) { $look += 'You have one memory stick. Two equal ones work faster, above all with built-in graphics.' }
+    $slow = @($m | Where-Object { $_.Speed -gt 0 -and $_.ConfiguredClockSpeed -gt 0 -and $_.ConfiguredClockSpeed -lt $_.Speed * 0.9 })
+    if ($slow) { $look += "Your memory runs at $($slow[0].ConfiguredClockSpeed), but is made for $($slow[0].Speed).", '    This can be normal with four sticks. Otherwise look for XMP or EXPO in your BIOS.' } elseif ($m.Count -gt 1) { $good += "Memory speed: $($m[0].ConfiguredClockSpeed)" }
+    if ($gb -lt 8) { $look += "This PC has $gb GB of memory. Windows and games work better with 16 GB." }
+    if ($F.Free -lt $F.Memory * 0.15) { $look += "Memory is nearly full now: $(Format-Size $F.Free) of $gb GB is free.", '    Close programs you do not use, browsers first.' } else { $good += "Memory: $(Format-Size $F.Free) of $gb GB is free now" }
+    foreach ($d in $F.Drives) { if ($d.Free -lt $d.Size * 0.1) { $look += "Drive $($d.Name) is nearly full: $(Format-Size $d.Free) free.", '    See Clean up and Disk space in this app.' } else { $good += "Drive $($d.Name) has $(Format-Size $d.Free) free" } }
+    foreach ($d in $F.Disks) { if ($d.Health -notin 'Healthy', 'Unknown', '') { $look += "Windows reports a problem with the drive $($d.Name): $($d.Health).", '    Copy your important files to another drive soon.' } }
+    if ($F.SystemDisk -eq 'HDD') { $look += 'Windows is on a hard disk. An SSD is the biggest improvement you can make.' }
+    if ($F.TrimOff) { $look += 'TRIM is off, which can slow an SSD down over time.', '    To turn it on, run as admin: fsutil behavior set DisableDeleteNotify 0' }
+    if ($F.Saver) { $look += 'The power saver plan is on, which slows this PC down.' }
+    if ($F.Up -gt 14) { $look += "Windows has been running for $([int]$F.Up) days. A restart can help." }
+    foreach ($d in $F.Devices | Where-Object { $_ } | Select-Object -First 10) { $look += "This device has a problem: $d.", '    See Device Manager.' }
+    "WinUltimate smoothness check, $(Get-Date -Format 'yyyy-MM-dd HH:mm'). Nothing was changed.", ''
+    if ($look) { 'WORTH A LOOK'; $look | ForEach-Object { "  $_" } } else { 'Nothing was found that holds this PC back.' }
+    if ($good) { '', 'LOOKS GOOD'; $good | ForEach-Object { "  $_" } }
+}
+# ---- Windows measures every start itself and writes down what was slower than usual.
+function Get-BootEvents {
+    Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-Diagnostics-Performance/Operational'; Id = 100, 101, 102, 103, 109; StartTime = (Get-Date).AddDays(-60) } -MaxEvents 400 -ErrorAction Stop | ForEach-Object {
+        $h = @{}; foreach ($d in ([xml]$_.ToXml()).Event.EventData.Data) { $h[$d.Name] = $d.'#text' }; [pscustomobject]@{ Id = $_.Id; Time = $_.TimeCreated; Data = $h }
+    }
+}
+function Test-BootLog { try { (Get-WinEvent -ListLog 'Microsoft-Windows-Diagnostics-Performance/Operational' -ErrorAction Stop).IsEnabled } catch { $true } }
+function Get-StartupReport {
+    $sec = { param($ms) '{0:N1} s' -f ([double]$ms / 1000) }
+    "WinUltimate startup report, $(Get-Date -Format 'yyyy-MM-dd HH:mm'). Nothing was changed.", ''
+    $post = Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' 'FwPOSTTime'
+    if ($post -is [int] -and $post -gt 0) { "Before Windows: $(& $sec $post). That is your PC's own BIOS, not Windows.", '' }
+    $why = ''; $ev = try { @(Get-BootEvents) } catch { if ("$($_.FullyQualifiedErrorId)" -notlike 'NoMatchingEventsFound*') { $why = $_.Exception.Message.Trim() }; @() }
+    $boots = @($ev | Where-Object { $_.Id -eq 100 -and $_.Data.BootTime -as [long] } | Sort-Object Time -Descending)
+    'LAST STARTS, until Windows was calm again'
+    if ($boots) { $boots | Select-Object -First 8 | ForEach-Object { "  $($_.Time.ToString('yyyy-MM-dd HH:mm'))  $(& $sec $_.Data.BootTime), desktop after $(& $sec $_.Data.MainPathBootTime)" } }
+    elseif ($why) { "  Windows would not show its log: $why" } elseif (-not (Test-BootLog)) { '  Windows does not keep this log on this PC. It was turned off.' } else { '  Windows has not written any down in the last 60 days.' }
+    '', 'WHAT WINDOWS CALLED SLOWER THAN USUAL'
+    $kind = @{ 101 = 'program'; 102 = 'driver'; 103 = 'service'; 109 = 'device' }
+    $slow = @($ev | Where-Object { $_.Id -ne 100 -and $_.Data.DegradationTime -as [long] } | Group-Object { "$($_.Id)|$($_.Data.Name)" } | ForEach-Object {
+        $x = $_.Group[0]; $n = if ("$($x.Data.FriendlyName)".Trim()) { "$($x.Data.FriendlyName)".Trim() } else { "$($x.Data.Name)" }
+        [pscustomobject]@{ Text = "$n ($($kind[[int]$x.Id]))"; Times = $_.Count; Extra = ($_.Group | ForEach-Object { [long]$_.Data.DegradationTime } | Measure-Object -Average).Average } } | Sort-Object { $_.Times * $_.Extra } -Descending)
+    if ($slow) { $slow | Select-Object -First 15 | ForEach-Object { "  $($_.Text): $(& $sec $_.Extra) extra, $(Format-Count $_.Times 'time')" } } else { '  Nothing.' }
+    '', 'STARTS WITH WINDOWS NOW'
+    $s = @(Get-StartupEntries | Where-Object On | ForEach-Object { "  $($_.Name)" }) + @($script:Catalog | Where-Object { $_.Kind -eq 'bgsvc' -and @(Get-Pending $_).Count } | ForEach-Object { "  $($_.Name) (service)" }); if ($s) { $s } else { '  No programs of your own.' }
+    '', 'To start faster: turn programs off under Clean up, Starts with Windows. For services see Remove and tweak, Programs working in the background.'
+}
 function Get-HealthReport {
     "WinUltimate health report, $(Get-Date -Format 'yyyy-MM-dd HH:mm')"
     $os = Get-CimInstance Win32_OperatingSystem
@@ -1624,6 +1777,8 @@ function Get-ExtensionReport {
 # Returns a line for the result box, or nothing.
 function Invoke-Tool($Name) {
     switch ($Name) {
+        'smooth'     { Show-TextFile 'smoothness.txt' (Get-SmoothReport (Get-SmoothFacts)); 'The smoothness check was opened.' }
+        'startup'    { Show-TextFile 'slow-startup.txt' (Get-StartupReport); 'The startup report was opened.' }
         'report'     { Show-TextFile 'health-report.txt' (Get-HealthReport); 'The health report was opened.' }
         'duplicates' { Show-TextFile 'duplicates.txt' (Get-DuplicateReport (@('Desktop', 'MyDocuments', 'MyPictures', 'MyVideos', 'MyMusic' | ForEach-Object { [Environment]::GetFolderPath($_) }) + (Get-DownloadsFolder))); 'The list of duplicate files was opened.' }
         'scan'       {
@@ -1873,6 +2028,7 @@ $script:Sections = [ordered]@{
     'Recommended'               = 'Safe for almost everyone|Ads, tracking and apps few people use.'
     'Deep'                      = 'Goes further|Removes features some people do use. Read each line.'
     'You decide'                = 'Depends on what you use|Only pick things you know you will not miss.'
+    'Other services'            = 'Programs working in the background|Updaters and helpers that start with Windows. From the next restart they wait until a program needs them.'
     'Speed and feel'            = 'Speed and comfort|Nothing is removed. These change how Windows behaves.'
     'Weakens security'          = 'Lowers your security|Can raise FPS a little, but makes this PC easier to attack.'
     'Apps'                      = 'Apps|Downloaded from Microsoft again.'
@@ -1888,10 +2044,11 @@ $script:Sections = [ordered]@{
     'Care'                      = 'Maintain|Useful from time to time.'
     'Checks and repair'         = 'Tools|'
 }
-$script:ToolIcons = @{ report = 0xE9D9; duplicates = 0xE8C8; scan = 0xE83D; trim = 0xEDA2; disk = 0xEC4E; repair = 0xE90F; apps = 0xE777; dns = 0xE774; internet = 0xE701; update = 0xE895; extensions = 0xEA86; icons = 0xE8B9; store = 0xE719; dnsserver = 0xE968; drivers = 0xE74E; uninstall = 0xE71D }
+$script:ToolIcons = @{ report = 0xE9D9; smooth = 0xEC4A; startup = 0xE7E8; duplicates = 0xE8C8; scan = 0xE83D; trim = 0xEDA2; disk = 0xEC4E; repair = 0xE90F; apps = 0xE777; dns = 0xE774; internet = 0xE701; update = 0xE895; extensions = 0xEA86; icons = 0xE8B9; store = 0xE719; dnsserver = 0xE968; drivers = 0xE74E; uninstall = 0xE71D }
 
 # The catalog names the thing itself ("Location"). On screen it should say what will happen.
 function Get-Label($Item) {
+    if ($Item.Kind -eq 'bgsvc') { return "Start $($Item.Name) only when needed" }
     if ($Item.Level -eq 'Speed and feel' -or $Item.Kind -notin 'app', 'svc', 'task', 'reg', 'feature', 'capability', 'hibernate', 'reserved', 'cleanup') { return $Item.Name }
     $verb = if ($Item.Kind -in 'app', 'feature', 'capability') { 'Remove' } elseif ($Item.Kind -eq 'cleanup') { 'Delete' } else { 'Turn off' }
     $name = $Item.Name
@@ -1993,7 +2150,7 @@ function Get-PageRows($Page) {
             foreach ($i in Get-Programs | Sort-Object Name) { New-Row $i $i.Name $i.Note $i.Level $(if ($i.Size) { Format-Size $i.Size }) $i.Size ($i.Level -eq 'Needed by others') }
         }
         'Space' { Get-SpaceRows }
-        'Tools' { foreach ($i in $script:CleanItems | Where-Object Kind -eq 'tool') { New-Row $i $i.Name $i.Note $(switch ($i.Targets[0]) { { $_ -in 'internet', 'update', 'repair', 'icons', 'store', 'dns' } { 'Fix' } { $_ -in 'report', 'duplicates', 'extensions', 'scan', 'disk' } { 'Look' } default { 'Care' } }) '' 0 $false ([char][int]$script:ToolIcons[$i.Targets[0]]) } }
+        'Tools' { foreach ($i in $script:CleanItems | Where-Object Kind -eq 'tool') { New-Row $i $i.Name $i.Note $(switch ($i.Targets[0]) { { $_ -in 'internet', 'update', 'repair', 'icons', 'store', 'dns' } { 'Fix' } { $_ -in 'report', 'smooth', 'startup', 'duplicates', 'extensions', 'scan', 'disk' } { 'Look' } default { 'Care' } }) '' 0 $false ([char][int]$script:ToolIcons[$i.Targets[0]]) } }
         'Strip' { foreach ($i in $script:Catalog) { if (@(Get-Pending $i).Count) { $weak = $i.Level -eq 'Weakens security'; New-Row $i (Get-Label $i) $i.Note $i.Level $(if ($weak) { 'Less secure' }) 0 $weak } } }
         'Back'  {
             foreach ($i in Get-BackItems) {
