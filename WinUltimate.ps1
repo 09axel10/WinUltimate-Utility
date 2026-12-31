@@ -2,20 +2,27 @@
 #   Start.cmd                     opens the app (asks for admin)
 # Setting names were checked against WinUtil (Chris Titus Tech, MIT) and tiny11builder (ntdevlabs), AtlasOS and ReviOS.
 # Cleaning places were checked against BleachBit, mCleaner, Little Registry Cleaner, CrapFixer and FluentCleaner. The code is our own.
+# Names of more preinstalled apps come from Win11Debloat (Raphire, MIT).
 #   WinUltimate.ps1 -Preview     lists what it would change, changes nothing, no admin needed
 #   WinUltimate.ps1 -Clean       everyday cleaning without the window, no admin needed
 param([switch]$Preview, [switch]$Load, [switch]$Clean)
 
 $ErrorActionPreference = 'Stop'
+function Test-Admin { ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) }
+# Ask for admin first, so nothing is prepared twice. Too old Windows gets its message further down, without this question.
+if (-not ($Preview -or $Load -or $Clean) -and [Environment]::OSVersion.Version.Build -ge 17763 -and -not (Test-Admin)) {
+    try { Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -ArgumentList "-NoProfile -STA -ExecutionPolicy Bypass -File `"$PSCommandPath`"" } catch { 'Admin permission was declined. Nothing changed.' }
+    return
+}
 $script:DataDir = Join-Path $env:ProgramData 'WinUltimate'
 $script:SkipUserSettings = $false
-$script:Version = '1.0.1'
+$script:Version = '1.2.0'
 $script:ScanNotes = @()
 $script:Catalog = New-Object System.Collections.ArrayList
 
 # Never touched, even if somebody adds them to the list below by mistake.
 $script:ProtectedServices = '^(WinDefend|WdNisSvc|MDCoreSvc|Sense|SecurityHealthService|wscsvc|mpssvc|BFE|wuauserv|UsoSvc|WaaSMedicSvc|BITS|TrustedInstaller|CryptSvc|AppXSvc|ClipSVC|InstallService|StateRepository|LicenseManager|RpcSs|RpcEptMapper|DcomLaunch|PlugPlay|Power|ProfSvc|UserManager|Schedule|EventLog|Winmgmt|Audiosrv|AudioEndpointBuilder|Dhcp|Dnscache|nsi|NlaSvc|netprofm|WlanSvc|bthserv|hidserv|SysMain|GamingServices.*|GameInput.*|Xbl.*|Xbox.*|WpcMonSvc|EasyAntiCheat.*|BEService|vgc|vgk|NVDisplay.*|Rtk.*|Amd.*)$'
-$script:ProtectedApps = '^(Microsoft\.WindowsStore|Microsoft\.StorePurchaseApp|Microsoft\.DesktopAppInstaller|Microsoft\.SecHealthUI|Microsoft\.VCLibs.*|Microsoft\.UI\.Xaml.*|Microsoft\.NET\..*|Microsoft\.WindowsAppRuntime.*|MicrosoftCorporationII\.WinAppRuntime.*|Microsoft\.GamingServices|Microsoft\.XboxIdentityProvider|Microsoft\.Xbox\.TCUI|Microsoft\.Windows\.(?!DevHome$|Teams$|Copilot$|CrossDevice$|Ai\.Copilot\.Provider$).*|MicrosoftWindows\.Client\.(CBS|Core|FileExp|OOBE|Photon)|MicrosoftCorporationII\.MicrosoftFamily|.*VideoExtension.*|.*ImageExtension.*)$'
+$script:ProtectedApps = '^(Microsoft\.WindowsStore|Microsoft\.StorePurchaseApp|Microsoft\.DesktopAppInstaller|Microsoft\.SecHealthUI|Microsoft\.VCLibs.*|Microsoft\.UI\.Xaml.*|Microsoft\.NET\..*|Microsoft\.WindowsAppRuntime.*|MicrosoftCorporationII\.WinAppRuntime.*|Microsoft\.GamingServices|Microsoft\.XboxIdentityProvider|Microsoft\.Xbox\.TCUI|Microsoft\.Windows\.(?!DevHome$|AIHub$|Teams$|Copilot$|CrossDevice$|Ai\.Copilot\.Provider$).*|MicrosoftWindows\.Client\.(CBS|Core|FileExp|OOBE|Photon)|MicrosoftCorporationII\.MicrosoftFamily|.*VideoExtension.*|.*ImageExtension.*)$'
 
 # $Requires: only show the item if one of these paths exists.
 function Add-Item2($Level, $Kind, $Name, $Targets, $Note, $Requires) {
@@ -26,12 +33,12 @@ function Add-Item2($Level, $Kind, $Name, $Targets, $Note, $Requires) {
 # What kind of PC this is. Options that make no sense on it are left out.
 function Get-PcInfo {
     $c = $null; $kind = 1
-    try { $c = Get-CimInstance Win32_ComputerSystem -Property PCSystemType, PartOfDomain; $kind = (Get-CimInstance Win32_OperatingSystem -Property ProductType).ProductType } catch { }
+    try { $c = Get-CimInstance Win32_ComputerSystem -Property PCSystemType, PartOfDomain, UserName; $kind = (Get-CimInstance Win32_OperatingSystem -Property ProductType).ProductType } catch { }
     $build = [Environment]::OSVersion.Version.Build
-    @{ Build = $build; Win11 = $build -ge 22000; Laptop = $c.PCSystemType -eq 2; Work = [bool]$c.PartOfDomain; Server = $kind -ne 1 }
+    @{ Build = $build; Win11 = $build -ge 22000; Laptop = $c.PCSystemType -eq 2; Work = [bool]$c.PartOfDomain; User = $c.UserName; Server = $kind -ne 1 }
 }
 $script:OnlyOn = @{
-    win11   = 'Classic right-click menu', 'Compact File Explorer', 'Taskbar icons on the left', 'More pins in Start', 'End task from the taskbar', 'Hide Gallery and Home in File Explorer', 'Hide Recommended in Start',
+    win11   = 'Classic right-click menu', 'Start lists all apps by name', 'File Explorer does not wait in the background', 'Compact File Explorer', 'Taskbar icons on the left', 'More pins in Start', 'End task from the taskbar', 'Hide Gallery and Home in File Explorer', 'Hide Recommended in Start',
               'Snap layouts on the maximize button', 'Layout bar when dragging a window up', 'Phone panel in Start', 'Resume from phone', 'Windows control of RGB lighting', 'Battery percentage on the taskbar'
     win10   = 'Cortana, People, Meet Now and News on the taskbar', 'Smaller taskbar buttons'
     laptop  = 'Battery percentage on the taskbar'
@@ -61,6 +68,8 @@ function Initialize-Catalog {
     Add-Item2 Recommended app 'Help, Tips and Feedback' 'Microsoft.GetHelp','Microsoft.Getstarted','Microsoft.WindowsFeedbackHub' 'Removes the apps'
     Add-Item2 Recommended app 'Old and unused Microsoft apps' 'Microsoft.People','Microsoft.WindowsMaps','Microsoft.ZuneVideo','Microsoft.MixedReality.Portal','Microsoft.Microsoft3DViewer','Microsoft.PowerAutomateDesktop','Microsoft.MicrosoftSolitaireCollection','Microsoft.Windows.DevHome','Microsoft.Wallet','Microsoft.MSPaint','Microsoft.Print3D','Microsoft.Messaging','Microsoft.OneConnect','Microsoft.NetworkSpeedTest','Microsoft.Office.Sway','Microsoft.News' 'Includes Solitaire and Power Automate'
     Add-Item2 Recommended app 'Bundled third-party apps' 'king.com.CandyCrushSaga','king.com.CandyCrushSodaSaga','Facebook.Facebook','7EE7776C.LinkedInforWindows','Disney.37853FC22B2CE','king.com.BubbleWitch3Saga','TikTok.TikTok','Twitter.Twitter' 'Removes the apps'
+    Add-Item2 Recommended app 'Extra Microsoft apps' 'Microsoft.3DBuilder','Microsoft.BingFinance','Microsoft.BingFoodAndDrink','Microsoft.BingHealthAndFitness','Microsoft.BingSports','Microsoft.BingTranslator','Microsoft.BingTravel','Microsoft.Windows.AIHub' 'Finance, Sports, Travel, 3D Builder and AI Hub'
+    Add-Item2 Recommended app 'Extra bundled games and wallpapers' 'flaregamesGmbH.RoyalRevolt','flaregamesGmbH.RoyalRevolt2','Sidia.LiveWallpaper' 'Removes the apps'
     Add-Item2 Recommended app 'Widgets' 'MicrosoftWindows.Client.WebExperience','Microsoft.WidgetsPlatformRuntime','Microsoft.StartExperiencesApp' 'Removes the Widgets board'
     Add-Item2 Recommended reg 'Ads and automatic app installs' @(
         "$cdm|RotatingLockScreenOverlayEnabled|0","$cdm|ContentDeliveryAllowed|0","$cdm|SubscribedContentEnabled|0","$cdm|PreInstalledAppsEverEnabled|0",
@@ -197,6 +206,17 @@ function Initialize-Catalog {
     Add-Item2 'You decide' reg 'Chrome AI features' @('GeminiSettings|1', 'AIModeSetting|1', 'SearchContentSharingSettings|1', 'HelpMeWriteSettings|2', 'HistorySearchSettings|2', 'CreateThemesSettings|2', 'DevToolsGenAiSettings|2', 'FindAndFillWithGeminiSettings|2', 'TabCompareSettings|2' | ForEach-Object { "HKLM:\SOFTWARE\Policies\Google\Chrome|$_" }) 'Gemini, AI Mode and writing help; Chrome will say it is managed' "$env:LOCALAPPDATA\Google\Chrome\User Data"
     Add-Item2 'You decide' reg 'Edge collections and game panel' "$pol\Edge|EdgeCollectionsEnabled|0","$pol\Edge|GamerModeEnabled|0" 'Saved collections are hidden, not deleted' "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
     Add-Item2 'You decide' reg 'Updates installing without asking' "$pol\Windows\WindowsUpdate\AU|AUOptions|3" 'Windows downloads them, then waits for you; do not wait long'
+    $y = 'You decide'
+    Add-Item2 $y app 'Journal, Power BI and PC Manager' 'Microsoft.MicrosoftJournal','Microsoft.MicrosoftPowerBIForWindows','Microsoft.PCManager','Microsoft.MicrosoftPCManager' 'Journal pages that are not backed up are lost'
+    Add-Item2 $y app 'Remote Desktop, Windows 365 and Office helpers' 'Microsoft.RemoteDesktop','MicrosoftCorporationII.Windows365','Microsoft.M365Companions' 'Skip this if you use them for work'
+    Add-Item2 $y app 'WhatsApp' '5319275A.WhatsAppDesktop' 'Chats stay on your phone; you link this PC again later'
+    Add-Item2 $y app 'Amazon, Prime Video, Hulu and Adobe Express' 'Amazon.com.Amazon','AmazonVideo.PrimeVideo','HULULLC.HULUPLUS','AdobeSystemsIncorporated.AdobePhotoshopExpress','AdobeSystemsIncorporated.AdobeCreativeCloudExpress' 'Skip this if you use one of them'
+    Add-Item2 $y app 'OMEN Gaming Hub' 'AD2F1837.OMENCommandCenter' 'Controls fans, lights and performance modes on OMEN PCs'
+    Add-Item2 $y app 'HP printer app' 'AD2F1837.HPPrinterControl' 'HP printers still print; scanning from the app stops'
+    Add-Item2 $y app 'HP extra apps' @('HPAIExperienceCenter','HPConnectedMusic','HPConnectedPhotopoweredbySnapfish','HPDesktopSupportUtilities','HPEasyClean','HPFileViewer','HPJumpStarts','HPPCHardwareDiagnosticsWindows','HPPowerManager','HPQuickDrop','HPQuickTouch','HPRegistration','HPSureShieldAI','HPSystemInformation','HPWelcome','HPWorkWell' | ForEach-Object { "AD2F1837.$_" }) 'Promos and small helpers from HP'
+    Add-Item2 $y app 'Samsung apps' @('SAMSUNGELECTRONICSCO.LTD.Bixby','SAMSUNGELECTRONICSCO.LTD.PCGallery','SAMSUNGELECTRONICSCO.LTD.PENUP','SAMSUNGELECTRONICSCO.LTD.SamsungScreenRecording','SAMSUNGELECTRONICSCO.LTD.SamsungStudio','SAMSUNGELECTRONICSCO.LTD.SamsungWelcome','SAMSUNGELECTRONICSCO.LTD.SmartThingsWindows',
+        'SAMSUNGELECTRONICSCoLtd.MultiControl','SAMSUNGELECTRONICSCoLtd.SamsungFlux','SAMSUNGELECTRONICSCoLtd.SamsungNotes','SAMSUNGELECTRONICSCoLtd.SamsungQuickShare','SAMSUNGELECTRONICSCoLtd.SecondScreen') 'Notes and pictures that are not synced are lost'
+    Add-Item2 $y app 'Acer, ASUS, Dell, Lenovo and LG extra apps' 'AcerIncorporated.AcerCareCenterS','AcerIncorporated.AcerRegistration','B9ECED6F.ASUSPCAssistant','B9ECED6F.ScreenPadMaster','DellInc.DellMobileConnect','E0469640.SmartAppearance','LenovoCompanyLimited.LenovoVantageService','LGElectronics.LGMonitorApp' 'Some also bring driver updates or screen settings'
     Add-Item2 'You decide' app 'PC maker support and promo apps' 'AD2F1837.HPSupportAssistant','AD2F1837.HPPrivacySettings','AD2F1837.myHP','DellInc.DellSupportAssistforPCs','DellInc.DellProductRegistration','DellInc.DellHelpSupport','DellInc.DellDigitalDelivery','DellInc.DellCustomerConnect','DellInc.MyDell','DellInc.DellUpdate','E046963F.LenovoCompanion','B9ECED6F.ASUSExpertWidget','B9ECED6F.Glidex' 'HP, Dell, Lenovo and ASUS; some also bring driver updates'
     Add-Item2 'You decide' reg 'Snap layouts on the maximize button' "$adv|EnableSnapAssistFlyout|0" 'Snapping with the keyboard still works'
 
@@ -236,6 +256,13 @@ function Initialize-Catalog {
     Add-Item2 $f reg 'Allow long file paths' "$ccs\Control\FileSystem|LongPathsEnabled|1" 'Helps mods and developer tools'
     Add-Item2 $f reg 'Hide Recommended in Start' "$pol\Windows\Explorer|HideRecommendedSection|1",'HKLM:\SOFTWARE\Microsoft\PolicyManager\current\device\Start|HideRecommendedSection|1','HKLM:\SOFTWARE\Microsoft\PolicyManager\current\device\Education|IsEducationEnvironment|1' 'Windows then acts like a school PC; lock screen pictures stop'
 
+    Add-Item2 $f reg 'Seconds in the taskbar clock' "$adv|ShowSecondsInSystemClock|1" 'Uses a tiny bit more power'
+    Add-Item2 $f reg 'Taskbar buttons with names, never combined' "$adv|TaskbarGlomLevel|2","$adv|MMTaskbarGlomLevel|2" 'Every window gets its own button'
+    Add-Item2 $f reg 'Start lists all apps by name' "$cv\Start|AllAppsViewMode|2" 'Instead of groups; needs a recent Windows 11'
+    Add-Item2 $f reg 'Drive letters before drive names' "$cv\Explorer|ShowDriveLettersFirst|4" 'Shows (C:) Windows instead of Windows (C:)'
+    Add-Item2 $f reg 'File Explorer does not wait in the background' "$adv|ShouldPrelaunchFileExplorer|0" 'Uses less memory; the first window opens a bit slower'
+    Add-Item2 $f reg 'Graphics card plans its own work' "$ccs\Control\GraphicsDrivers|HwSchMode|2" 'Can lower delay in games; for newer graphics cards'
+    Add-Item2 $f pua 'Block unwanted programs' 'unwanted programs' 'Windows Defender stops adware and bundled junk' "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
     Add-Item2 $f reg 'Taskbar click opens the last window' "$adv|LastActiveClick|1" 'When a program has several windows open'
     Add-Item2 $f reg 'No power saving for background programs' "$ccs\Control\Power\PowerThrottling|PowerThrottlingOff|1" 'For desktops; uses more power'
     Add-Item2 $f reg 'Hide the taskbar search box' "$cv\Search|SearchboxTaskbarMode|0" 'Press the Windows key and type instead'
@@ -255,16 +282,38 @@ function Initialize-Catalog {
 }
 
 # ---- Small wrappers around Windows, so the tests can replace them
-function Test-Admin { ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) }
 # One refused question must not stop the whole scan; what could not be read is shown to the user.
 function Read-Part($What, [scriptblock]$Ask) {
     try { & $Ask } catch { $script:ScanNotes += "$What ($($_.Exception.Message.Trim()))" }
 }
-function Get-InstalledAppNames {
+# Windows needs a second or two for these lists, so they are asked in the background while the window opens.
+# The three DISM lists stay in one queue, because DISM answers one question at a time.
+$script:Asked = $null
+function Start-Questions {
+    if ($script:Asked) { return }
+    $code = @{ features = 'Get-CimInstance Win32_OptionalFeature -Property Name, InstallState | ForEach-Object { "$($_.InstallState)|$($_.Name)" }' }
+    if (Test-Admin) {
+        $code.dism = '$a = @{}; $e = @{}
+            foreach ($q in @("addons", { Get-WindowsCapability -Online | ForEach-Object { "$($_.State)|$($_.Name)" } }), @("newapps", { Get-AppxProvisionedPackage -Online | ForEach-Object DisplayName }), @("reserved", { Get-WindowsReservedStorageState | Out-String })) {
+                try { $a[$q[0]] = @(& $q[1]) } catch { $e[$q[0]] = $_.Exception.Message } }
+            @{ Answer = $a; Error = $e }'
+    }
+    $script:Asked = @{}
+    foreach ($k in $code.Keys) { $ps = [PowerShell]::Create(); [void]$ps.AddScript('$ErrorActionPreference = "Stop"; ' + $code[$k]); $script:Asked[$k] = @{ Shell = $ps; Job = $ps.BeginInvoke() } }
+}
+function Get-Answer($Name) {
+    $a = $script:Asked[$Name]
+    try {
+        while (-not $a.Job.IsCompleted) { Step-Window; Start-Sleep -Milliseconds 10 }
+        $a.Shell.EndInvoke($a.Job)
+    } catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; throw $e.Message } finally { $a.Shell.Dispose() }
+}
+# $NoNew leaves out the apps for new accounts, which the big check asks for in the background.
+function Get-InstalledAppNames([switch]$NoNew) {
     @(Get-AppxPackage | ForEach-Object Name)
     if (Test-Admin) {
         Read-Part 'apps of other accounts' { Get-AppxPackage -AllUsers | Where-Object { $_.PackageUserInformation.InstallState -contains 'Installed' } | ForEach-Object Name }
-        Read-Part 'apps for new accounts' { Get-AppxProvisionedPackage -Online | ForEach-Object DisplayName }
+        if (-not $NoNew) { Read-Part 'apps for new accounts' { Get-AppxProvisionedPackage -Online | ForEach-Object DisplayName } }
     }
 }
 function Remove-StoreApp($Name) {
@@ -342,24 +391,30 @@ function Set-PowerPlan($Guid) {
 }
 # ---- Scan
 function Update-Scan {
-    $script:ScanNotes = @()
-    $script:Apps = @(Get-InstalledAppNames)
-    $all = @(Read-Part 'Windows features' { Get-CimInstance Win32_OptionalFeature -Property Name, InstallState })
-    $script:Features = @($all | Where-Object InstallState -eq 1 | ForEach-Object Name)
-    $script:FeaturesOff = @($all | Where-Object InstallState -eq 2 | ForEach-Object Name)
-    Read-SavedValues
-    $script:Capabilities = @(); $script:CapabilitiesOff = @(); $script:Reserved = $false; $script:ReservedOff = $false; $script:MemoryOff = $false
-    if (Test-Admin) {
-        $caps = @(Read-Part 'Windows add-ons' { Get-WindowsCapability -Online })
-        $script:Capabilities = @($caps | Where-Object State -eq 'Installed' | ForEach-Object Name)
-        $script:CapabilitiesOff = @($caps | Where-Object State -eq 'NotPresent' | ForEach-Object Name)
-        $state = "$(Read-Part 'reserved storage' { Get-WindowsReservedStorageState | Out-String })"
-        $script:Reserved = $state -match 'enabled'; $script:ReservedOff = $state -match 'disabled'
-        # The answer is a sentence in the language of Windows, so otherwise ask the registry.
-        if ($state.Trim() -and -not $script:Reserved -and -not $script:ReservedOff) { $on = (Get-RegValue 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\ReserveManager' 'ShippedWithReserves') -eq 1; $script:Reserved = $on; $script:ReservedOff = -not $on }
-        $script:MemoryOff = (Read-Part 'memory compression' { (Get-MMAgent).MemoryCompression }) -eq $false
-    }
+    $script:ScanNotes = @(); Start-Questions
+    try {
+        $script:Apps = @(Get-InstalledAppNames -NoNew)
+        Read-SavedValues; $script:Pua = Get-PuaState
+        $script:Capabilities = @(); $script:CapabilitiesOff = @(); $script:Reserved = $false; $script:ReservedOff = $false; $script:MemoryOff = $false
+        if (Test-Admin) {
+            $script:MemoryOff = (Read-Part 'memory compression' { (Get-MMAgent).MemoryCompression }) -eq $false
+            $d = Read-Part 'Windows add-ons' { Get-Answer 'dism' }
+            foreach ($x in @('addons', 'Windows add-ons'), @('newapps', 'apps for new accounts'), @('reserved', 'reserved storage')) { if ($d -and $d.Error[$x[0]]) { $script:ScanNotes += "$($x[1]) ($($d.Error[$x[0]].Trim()))" } }
+            if ($d) {
+                $script:Apps += @($d.Answer.newapps | Where-Object { $_ })
+                $script:Capabilities = @($d.Answer.addons -like 'Installed|*' -replace '^Installed\|'); $script:CapabilitiesOff = @($d.Answer.addons -like 'NotPresent|*' -replace '^NotPresent\|')
+                $state = "$($d.Answer.reserved)"; $script:Reserved = $state -match 'enabled'; $script:ReservedOff = $state -match 'disabled'
+                # The answer is a sentence in the language of Windows, so otherwise ask the registry.
+                if ($state.Trim() -and -not $script:Reserved -and -not $script:ReservedOff) { $on = (Get-RegValue 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\ReserveManager' 'ShippedWithReserves') -eq 1; $script:Reserved = $on; $script:ReservedOff = -not $on }
+            }
+        }
+        $all = @(Read-Part 'Windows features' { Get-Answer 'features' })
+        $script:Features = @($all -like '1|*' -replace '^1\|'); $script:FeaturesOff = @($all -like '2|*' -replace '^2\|')
+    } finally { $script:Asked = $null }
 }
+# 0 is off, 1 is on, 2 only reports. Nothing when another antivirus is in charge.
+function Get-PuaState { try { [int](Get-CimInstance -Namespace root/Microsoft/Windows/Defender -ClassName MSFT_MpPreference -Property PUAProtection -ErrorAction Stop).PUAProtection } catch { $null } }
+function Set-PuaState([int]$State) { if ($State -notin 0, 1, 2) { throw 'Bad value' }; Set-MpPreference -PUAProtection $State; $script:Pua = Get-PuaState; if ($script:Pua -ne $State) { throw 'Windows Defender kept its own setting' } }
 function Test-Protected($Kind, $Target) {
     ($Kind -eq 'svc' -and $Target -match $script:ProtectedServices) -or ($Kind -eq 'app' -and $Target -match $script:ProtectedApps)
 }
@@ -379,6 +434,7 @@ function Get-Pending($Item) {
             'cleanup'    { $true }
             'power'      { (Get-PowerPlan) -ne $script:FastPlan }
             'reserved'   { $script:Reserved }
+            'pua'        { $script:Pua -in 0, 2 }
             'reg'        {
                 $p, $n, $v = Split-Setting $t
                 if ($script:SkipUserSettings -and $p -like 'HKCU:*') { $false }
@@ -396,6 +452,7 @@ function Invoke-Target($Item, $Target, $UndoFile) {
         'svc' { Get-ServiceStart $Target }
         'reg' { $p, $n, $v = Split-Setting $Target; Get-RegValue $p $n }
         'power' { Get-PowerPlan }
+        'pua' { Get-PuaState }
         default { $null }
     }
     if ($null -eq $old) { $old = $null }  # PowerShell's "no output" would be saved as {} instead of null
@@ -413,6 +470,7 @@ function Invoke-Target($Item, $Target, $UndoFile) {
         'hibernate'  { & powercfg.exe /hibernate off; if ($LASTEXITCODE) { throw 'powercfg failed' } }
         'reserved'   { [void](Set-WindowsReservedStorageState -State Disabled) }
         'power'      { Set-PowerPlan $script:FastPlan }
+        'pua'        { Set-PuaState 1 }
         'cleanup'    { [void](& dism.exe /Online /Cleanup-Image /StartComponentCleanup /NoRestart); if ($LASTEXITCODE -notin 0, 3010) { throw "DISM failed ($LASTEXITCODE)" } }
     }
 }
@@ -429,11 +487,12 @@ function Undo-Record($Rec) {
         'hibernate'  { & powercfg.exe /hibernate on; if ($LASTEXITCODE) { throw 'powercfg failed' } }
         'reserved'   { [void](Set-WindowsReservedStorageState -State Enabled) }
         'power'      { Set-PowerPlan $Rec.Old }
+        'pua'        { Set-PuaState $Rec.Old }
         'app'        { return "Use Add back for: $($Rec.Target)" }
     }
 }
 function Invoke-Strip($Items, [scriptblock]$Report) {
-    New-DataDir
+    New-DataDir; Sync-Choices
     $undo = Join-Path $script:DataDir ("undo-{0:yyyyMMdd-HHmmss-fff}.jsonl" -f (Get-Date))
     $ok = 0; $bad = @()
     foreach ($i in $Items) {
@@ -445,11 +504,43 @@ function Invoke-Strip($Items, [scriptblock]$Report) {
     # Look again: Windows sometimes reports success and keeps the old state.
     & $Report 'checking the result'
     if ($Items | Where-Object Kind -eq 'app') { $script:Apps = @(Get-InstalledAppNames) }
-    foreach ($i in $Items | Where-Object Kind -in 'power', 'app', 'svc', 'task', 'reg', 'hibernate') {
+    foreach ($i in $Items | Where-Object Kind -in 'power', 'app', 'svc', 'task', 'reg', 'hibernate', 'pua') {
         foreach ($t in @(Get-Pending $i)) { if (-not ($bad -like "$($i.Name) - $($t):*")) { $bad += "$($i.Name) - $($t): Windows kept it" } }
     }
+    Save-Choices (@($script:Choices) + @($Items | Where-Object { $_.Kind -ne 'cleanup' -and -not @($bad -like "$($_.Name) - *").Count } | ForEach-Object Id))
     [pscustomobject]@{ Changed = $ok; Failed = $bad }
 }
+# ---- My choices: what the user removed or changed with this app, so it can be done again after a big Windows update
+# One id per line. Only ids from this app's own list ever count.
+function Read-Choices {
+    $f = Join-Path $script:DataDir 'choices.txt'; $known = @($script:Catalog.Id)
+    $script:Choices = @(if (Test-Path -LiteralPath $f) { Get-Content -LiteralPath $f -Encoding UTF8 | Where-Object { $_ -in $known } | Select-Object -Unique })
+}
+function Save-Choices($Ids) { New-DataDir; $script:Choices = @($Ids | Where-Object { $_ } | Select-Object -Unique); [IO.File]::WriteAllLines((Join-Path $script:DataDir 'choices.txt'), [string[]]$script:Choices) }
+# Older versions kept no list. Start it with everything in the undo files that is still in place.
+function Sync-Choices {
+    if (Test-Path -LiteralPath (Join-Path $script:DataDir 'choices.txt')) { Read-Choices; return }
+    $script:Choices = @(); $ids = @()
+    foreach ($f in @(Get-ChildItem $script:DataDir -Filter 'undo-*.jsonl' -ErrorAction SilentlyContinue)) {
+        foreach ($line in @(Get-Content -LiteralPath $f.FullName -Encoding UTF8 | Where-Object { $_.Trim() })) { try { $ids += ($line | ConvertFrom-Json).Id } catch { } }
+    }
+    if ($ids) { $ids = @($ids | Select-Object -Unique); Save-Choices @($script:Catalog | Where-Object { $_.Id -in $ids -and -not @(Get-Pending $_).Count } | ForEach-Object Id) }
+}
+function Get-CameBack { @($script:Catalog | Where-Object { $_.Id -in $script:Choices -and @(Get-Pending $_).Count }) }
+function Export-Choices($File) {
+    [pscustomobject]@{ App = 'WinUltimate'; Version = $script:Version; Choices = @($script:Choices) } | ConvertTo-Json | Out-File -LiteralPath $File -Encoding UTF8
+}
+# A file from somebody else can only point at options this app has. Options that lower security are left out.
+function Import-Choices($File) {
+    if ((Get-Item -LiteralPath $File).Length -gt 1MB) { throw 'This is not a choices file from WinUltimate.' }
+    $j = try { Get-Content -LiteralPath $File -Raw -Encoding UTF8 | ConvertFrom-Json } catch { }
+    if ("$($j.App)" -ne 'WinUltimate' -or $null -eq $j.Choices) { throw 'This is not a choices file from WinUltimate.' }
+    $ids = @($j.Choices | Where-Object { $_ -is [string] } | Select-Object -Unique)
+    $found = @($script:Catalog | Where-Object { $_.Id -in $ids })
+    $use = @($found | Where-Object Level -ne 'Weakens security')
+    [pscustomobject]@{ Ids = @($use | ForEach-Object Id); Unknown = $ids.Count - $found.Count; Weak = $found.Count - $use.Count }
+}
+
 function Invoke-Undo([scriptblock]$Report) {
     $ok = 0; $bad = @(); $manual = @()
     # Newest first, so the oldest saved value is the one left in place.
@@ -462,6 +553,7 @@ function Invoke-Undo([scriptblock]$Report) {
         }
         if ($bad.Count -eq $before) { Rename-Item -LiteralPath $f.FullName -NewName ($f.Name + '.done') }
     }
+    Sync-Choices; Save-Choices @($script:Catalog | Where-Object { $_.Id -in $script:Choices -and $bad.Count -and -not @(Get-Pending $_).Count } | ForEach-Object Id)
     [pscustomobject]@{ Restored = $ok; Failed = $bad; Manual = @($manual | Select-Object -Unique) }
 }
 function New-RestorePoint {
@@ -517,12 +609,15 @@ function Initialize-BackCatalog {
         'Phone Link|Microsoft.YourPhone|9NMPJ99VJBWV', 'Phone Link background part|MicrosoftWindows.CrossDevice|9NTXGKQ8P7N0', 'Photos|Microsoft.Windows.Photos|9WZDNCRFJBH4',
         'Power Automate|Microsoft.PowerAutomateDesktop|9NFTCH6J7FHV', 'Quick Assist|MicrosoftCorporationII.QuickAssist|9P7BP5VNWKX5', 'Snipping Tool|Microsoft.ScreenSketch|9MZ95KL8MR0L',
         'Sound Recorder|Microsoft.WindowsSoundRecorder|9WZDNCRFHWKN', 'Sticky Notes|Microsoft.MicrosoftStickyNotes|9NBLGGH4QGHW', 'Teams|MSTeams|XP8BT8DW290MPQ',
-        'Terminal|Microsoft.WindowsTerminal|Microsoft.WindowsTerminal', 'To Do|Microsoft.Todos|9NBLGGH5R558', 'Weather|Microsoft.BingWeather|9WZDNCRFJ3Q2',
+        'Terminal|Microsoft.WindowsTerminal|Microsoft.WindowsTerminal', 'To Do|Microsoft.Todos|9NBLGGH5R558', 'Weather|Microsoft.BingWeather|9WZDNCRFJ3Q2', 'WhatsApp|5319275A.WhatsAppDesktop|9NKSQGP7F2NH', 'OMEN Gaming Hub|AD2F1837.OMENCommandCenter|9NQDW009T0T5',
+        'HP Smart (printer app)|AD2F1837.HPPrinterControl|9WZDNCRFHWLH', 'Prime Video|AmazonVideo.PrimeVideo|9P6RC76MSMMJ',
         'Web search in Start|Microsoft.BingSearch|9NZBF4GT040C', 'Widgets|MicrosoftWindows.Client.WebExperience|9MSSGKG348SP', 'Widgets news feed|Microsoft.StartExperiencesApp|9PC1H9VN18CM',
         'Xbox app|Microsoft.GamingApp|9MV0B5HZVK9Z', 'Xbox Game Bar|Microsoft.XboxGamingOverlay|9NZKPSTSNW4P', 'Xbox sign-in|Microsoft.XboxIdentityProvider|9WZDNCRD1HKW')) {
         $n, $pkg, $id = $a -split '\|'
         $note = switch ($n) { 'Copilot' { 'Also add back Windows AI, Copilot, Recall and Widgets below' } 'Widgets' { 'Also add back Windows AI, Copilot, Recall and Widgets below' }
             'Teams' { 'Also add back Removed apps coming back below' } 'Outlook' { 'Also add back Removed apps coming back below' } 'Web search in Start' { 'Also add back Web results in Start search below' } default { 'Installs it again' } }
+        # Only offered on PCs of that maker, or if this app removed it.
+        if ($pkg -like 'AD2F1837.*' -and (Get-RegValue 'HKLM:\HARDWARE\DESCRIPTION\System\BIOS' 'SystemManufacturer') -notmatch '^(HP|Hewlett)') { continue }
         Add-Back $g addapp $n "$pkg|$id" $note
     }
     Add-Back $g addprogram 'Microsoft Edge' "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe|Microsoft.Edge" 'Installs it again'
@@ -581,6 +676,8 @@ function Get-Missing($Item) {
             'hibernate'  { (Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' 'HibernateEnabled') -eq 0 }
             'reserved'   { $script:ReservedOff }
             'memory'     { $script:MemoryOff }
+            # Turning this off is only offered when this app turned it on.
+            'pua'        { $script:Pua -eq 1 -and $script:Saved.ContainsKey($t) -and $script:Saved[$t] -in 0, 2 }
             'power'      { (Get-PowerPlan) -eq $script:FastPlan }
             'store'      { $script:Apps -notcontains 'Microsoft.WindowsStore' }
             'startup'    { @(Get-StartupEntries | Where-Object { $_.Id -eq $t -and -not $_.On }).Count -gt 0 }
@@ -623,6 +720,7 @@ function Restore-Target($Item, $Target) {
         'capability' { Get-WindowsCapability -Online -Name "$Target~*" | Where-Object State -ne 'Installed' | ForEach-Object { [void](Add-WindowsCapability -Online -Name $_.Name) } }
         'hibernate'  { & powercfg.exe /hibernate on; if ($LASTEXITCODE) { throw 'powercfg failed' } }
         'reserved'   { [void](Set-WindowsReservedStorageState -State Enabled) }
+        'pua'        { Set-PuaState $script:Saved[$Target] }
         'memory'     { Enable-MMAgent -MemoryCompression }
         'power'      { Set-PowerPlan $(if ($script:Saved["$Target"]) { $script:Saved["$Target"] } else { '381b4222-f694-41f0-9685-ff5bb260df2e' }) }
         'store'      { Start-Process wsreset.exe -ArgumentList '-i' -WindowStyle Hidden }
@@ -632,12 +730,14 @@ function Restore-Target($Item, $Target) {
     }
 }
 function Invoke-AddBack($Items, [scriptblock]$Report) {
-    Read-SavedValues
-    $ok = 0; $bad = @()
+    Read-SavedValues; Sync-Choices
+    $ok = 0; $bad = @(); $back = @()
     foreach ($i in $Items) {
         & $Report $i.Name
-        foreach ($t in @(Get-Missing $i)) { try { Restore-Target $i $t; $ok++ } catch { $bad += "$($i.Name): $($_.Exception.Message)" } }
+        foreach ($t in @(Get-Missing $i)) { try { Restore-Target $i $t; $ok++; $back += $(if ($i.Kind -eq 'addapp') { ($t -split '\|')[0] } else { $t }) } catch { $bad += "$($i.Name): $($_.Exception.Message)" } }
     }
+    # What the user wants back is no longer a choice to repeat.
+    if ($back) { $gone = @($script:Catalog | Where-Object { @($_.Targets | Where-Object { $_ -in $back }).Count } | ForEach-Object Id); Save-Choices @($script:Choices | Where-Object { $_ -notin $gone }) }
     & $Report 'checking the result'
     if ($Items | Where-Object Kind -eq 'addapp') { $script:Apps = @(Get-InstalledAppNames) }
     foreach ($i in $Items | Where-Object Kind -in 'svc', 'task', 'reg', 'hibernate', 'power', 'startup', 'addapp', 'addprogram') {
@@ -670,15 +770,96 @@ function Protect-DataDir {
 function Add-Native {
     if ('WinUlt.Row' -as [type]) { return }
     Add-Type -TypeDefinition @'
-using System; using System.ComponentModel; using System.Runtime.InteropServices; using System.Threading; using Microsoft.Win32;
+using System; using System.Collections.Generic; using System.ComponentModel; using System.Runtime.InteropServices; using System.Threading; using System.Threading.Tasks; using Microsoft.Win32;
 namespace WinUlt {
   public class Section { public string Title { get; set; } public string Text { get; set; } public string Key { get; set; } }
   public class Row : INotifyPropertyChanged {
     public event PropertyChangedEventHandler PropertyChanged;
     bool on;
     public string Name { get; set; } public string Note { get; set; } public string Right { get; set; } public string Icon { get; set; }
-    public Section Section { get; set; } public object Item { get; set; } public bool Warn { get; set; } public bool IsTool { get; set; } public long Size { get; set; }
+    public Section Section { get; set; } public object Item { get; set; } public bool Warn { get; set; } public bool IsTool { get; set; } public long Size { get; set; } public double Share { get; set; } public bool HasShare { get; set; }
     public bool On { get { return on; } set { if (on == value) return; on = value; if (PropertyChanged != null) PropertyChanged(this, new PropertyChangedEventArgs("On")); } }
+  }
+  // Lists the files of one cleaning rule. Links are never followed, and a folder that cannot be read is skipped.
+  public static class Junk {
+    public static List<System.IO.FileInfo> Find(string root, string pattern, int days, bool flat) {
+      var found = new List<System.IO.FileInfo>(); var limit = DateTime.Now.AddDays(-days); var todo = new Stack<System.IO.DirectoryInfo>(); todo.Push(new System.IO.DirectoryInfo(root));
+      while (todo.Count > 0) {
+        var d = todo.Pop(); System.IO.FileInfo[] files; System.IO.DirectoryInfo[] subs = null;
+        try { files = d.GetFiles(pattern); if (!flat) subs = d.GetDirectories(); } catch (Exception) { continue; }
+        foreach (var x in files) if ((x.Attributes & System.IO.FileAttributes.ReparsePoint) == 0 && (days == 0 || (x.LastWriteTime < limit && x.CreationTime < limit))) found.Add(x);
+        if (subs != null) foreach (var s in subs) if ((s.Attributes & System.IO.FileAttributes.ReparsePoint) == 0) todo.Push(s);
+      }
+      return found;
+    }
+    public static long Size(System.IO.FileInfo[] files) { long n = 0; foreach (var f in files) n += f.Length; return n; }
+    public static System.IO.FileInfo[] Biggest(System.IO.FileInfo[] files, int count) { var a = (System.IO.FileInfo[])files.Clone(); Array.Sort(a, (x, y) => y.Length.CompareTo(x.Length)); if (a.Length > count) Array.Resize(ref a, count); return a; }
+  }
+  // Closes File Explorer the way installers do, deletes its picture caches and starts it again.
+  public class IconRepair {
+    [StructLayout(LayoutKind.Sequential)] struct Proc { public int Id; public System.Runtime.InteropServices.ComTypes.FILETIME Start; }
+    [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)] static extern int RmStartSession(out uint h, int flags, System.Text.StringBuilder key);
+    [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)] static extern int RmRegisterResources(uint h, uint files, string[] f, uint procs, Proc[] p, uint services, string[] s);
+    [DllImport("rstrtmgr.dll")] static extern int RmShutdown(uint h, uint flags, IntPtr cb);
+    [DllImport("rstrtmgr.dll")] static extern int RmRestart(uint h, int flags, IntPtr cb);
+    [DllImport("rstrtmgr.dll")] static extern int RmEndSession(uint h);
+    public volatile bool Done; public string Error; public int Deleted, Kept;
+    public static IconRepair Start(int[] ids, string[] files) {
+      var j = new IconRepair(); var t = new Thread(() => { try { j.Run(ids, files); } catch (Exception e) { j.Error = e.Message; } j.Done = true; }); t.IsBackground = true; t.Start(); return j;
+    }
+    void Run(int[] ids, string[] files) {
+      var list = new List<Proc>();
+      foreach (var id in ids) try { using (var p = System.Diagnostics.Process.GetProcessById(id)) { long v = p.StartTime.ToFileTime(); var x = new Proc { Id = id }; x.Start.dwLowDateTime = (int)(v & 0xFFFFFFFF); x.Start.dwHighDateTime = (int)(v >> 32); list.Add(x); } } catch (ArgumentException) { }
+      uint h; int e = RmStartSession(out h, 0, new System.Text.StringBuilder(64)); if (e != 0) throw new Win32Exception(e);
+      try {
+        if (list.Count > 0) { e = RmRegisterResources(h, 0, null, (uint)list.Count, list.ToArray(), 0, null); if (e != 0) throw new Win32Exception(e); e = RmShutdown(h, 1, IntPtr.Zero); }
+        try {
+          if (e != 0) throw new Win32Exception(e);
+          foreach (var f in files) { bool ok = false; for (int i = 0; i < 8 && !ok; i++) { try { System.IO.File.Delete(f); ok = true; } catch { Thread.Sleep(100); } } if (ok) Deleted++; else Kept++; }
+        } finally { if (list.Count > 0) RmRestart(h, 0, IntPtr.Zero); }
+      } finally { RmEndSession(h); }
+    }
+  }
+  // Measures every folder on a drive. Links are not followed and files that only exist in the cloud count as nothing.
+  public class SpaceNode {
+    public string Name; public long Size; public long Files; public bool IsFile; public SpaceNode Up; public List<SpaceNode> Kids = new List<SpaceNode>();
+    public string Path { get { return Up == null ? Name : System.IO.Path.Combine(Up.Path, Name); } }
+  }
+  public class SpaceScan {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode, Pack = 4)] struct Found {
+      public uint Attributes; public long Made, Used, Changed; public uint SizeHigh, SizeLow, R0, R1;
+      [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Name; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)] public string Short;
+    }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr FindFirstFileExW(string path, int level, out Found data, int op, IntPtr filter, int flags);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool FindNextFileW(IntPtr h, out Found data);
+    [DllImport("kernel32.dll")] static extern bool FindClose(IntPtr h);
+    public volatile bool Done, Stop; public string Error; public SpaceNode Root; public long Files, Bytes, Refused;
+    const long Big = 10L << 20;
+    public static SpaceScan Start(string path) {
+      var j = new SpaceScan(); j.Root = new SpaceNode { Name = path };
+      var t = new Thread(() => { try { j.Walk(j.Root, path, 0); } catch (Exception e) { j.Error = e.GetBaseException().Message; } j.Done = true; }, 16 << 20);
+      t.IsBackground = true; t.Priority = ThreadPriority.BelowNormal; t.Start(); return j;
+    }
+    void Walk(SpaceNode n, string path, int depth) {
+      if (Stop || depth > 400) return;
+      Found f; long own = 0, ownFiles = 0; var subs = new List<SpaceNode>();
+      var h = FindFirstFileExW(@"\\?\" + path.TrimEnd('\\') + @"\*", 1, out f, 0, IntPtr.Zero, 2);
+      if (h == new IntPtr(-1)) { Interlocked.Increment(ref Refused); return; }
+      try {
+        do {
+          if (f.Name == "." || f.Name == "..") continue;
+          if ((f.Attributes & 0x10) != 0) { if ((f.Attributes & 0x400) == 0 || (f.R0 & 0x20000000) == 0) subs.Add(new SpaceNode { Name = f.Name, Up = n }); continue; }
+          long size = (f.Attributes & 0x441000) != 0 ? 0 : ((long)f.SizeHigh << 32) | f.SizeLow;
+          own += size; ownFiles++;
+          if (size >= Big) n.Kids.Add(new SpaceNode { Name = f.Name, Up = n, Size = size, Files = 1, IsFile = true });
+        } while (!Stop && FindNextFileW(h, out f));
+      } finally { FindClose(h); }
+      Interlocked.Add(ref Files, ownFiles); Interlocked.Add(ref Bytes, own);
+      if (depth < 3) Parallel.ForEach(subs, new ParallelOptions { MaxDegreeOfParallelism = 4 }, d => Walk(d, path.TrimEnd('\\') + "\\" + d.Name, depth + 1));
+      else foreach (var d in subs) Walk(d, path + "\\" + d.Name, depth + 1);
+      foreach (var d in subs) { own += d.Size; ownFiles += d.Files; n.Kids.Add(d); }
+      n.Kids.Sort((a, b) => b.Size.CompareTo(a.Size)); n.Size = own; n.Files = ownFiles;
+    }
   }
   public static class Native {
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
@@ -860,6 +1041,7 @@ function Initialize-CleanCatalog {
     Add-Clean $g files 'Old game graphics caches' "$L\NVIDIA\DXCache|*|30", "$L\NVIDIA\GLCache|*|30", "$LL\NVIDIA\PerDriverVersion|*|30", "$P\NVIDIA Corporation\NV_Cache|*|30",
         "$L\AMD\DxCache|*|30", "$L\AMD\DxcCache|*|30", "$L\AMD\VkCache|*|30", "$LL\Intel\ShaderCache|*|30", "$L\D3DSCache|*|30" 'Unchanged for 30 days; a game may stutter once while it rebuilds'
     $browsers = @(@('Brave', "$L\BraveSoftware\Brave-Browser\User Data", 'brave'), @('Chrome', "$L\Google\Chrome\User Data", 'chrome'), @('Edge', "$L\Microsoft\Edge\User Data", 'msedge'), @('Vivaldi', "$L\Vivaldi\User Data", 'vivaldi'), @('Chromium', "$L\Chromium\User Data", 'chrome'), @('Yandex Browser', "$L\Yandex\YandexBrowser\User Data", 'browser'))
+    $script:Browsers = $browsers
     foreach ($b in $browsers) {
         $n, $base, $exe = $b
         Add-Clean $g files "$n cache" @(@('ShaderCache', 'GrShaderCache', 'GraphiteDawnCache', 'GPUPersistentCache', 'component_crx_cache', 'extensions_crx_cache' | ForEach-Object { "$base\$_|*|0" }) +
@@ -888,6 +1070,7 @@ function Initialize-CleanCatalog {
     Add-Clean $g files 'Picture thumbnails' "$L\Microsoft\Windows\Explorer|thumbcache_*.db|0|flat" 'Windows makes them again'
     Add-Clean $g files 'Developer download caches' "$L\pip\cache|*|0", "$L\npm-cache\_cacache|*|0", "$L\NuGet\v3-cache|*|0" 'pip, npm and NuGet download again when needed'
     Add-Clean $g bin 'Recycle Bin' 'recycle bin' 'Look inside first; this cannot be undone'
+    Add-Clean $g files 'Copies made by Fix Windows Update' "$W\SoftwareDistribution.WinUltimate-old|*|0", "$W\System32\catroot2.WinUltimate-old|*|0" 'Delete them once updates work again'
     Add-Clean $g cleanup 'Old Windows update files' 'component cleanup' 'Takes several minutes; removes replaced versions only'
 
     $g = 'Privacy'
@@ -902,13 +1085,20 @@ function Initialize-CleanCatalog {
     $g = 'Checks and repair'
     Add-Clean $g tool 'Health report' 'report' 'Drives, crashes, startup programs and biggest files; changes nothing'
     Add-Clean $g tool 'Find duplicate files' 'duplicates' 'Lists copies in your own folders; deletes nothing'
+    Add-Clean $g tool 'List browser extensions' 'extensions' 'Shows which can read every website you visit; changes nothing'
     Add-Clean $g tool 'Quick virus scan' 'scan' 'Updates Windows Defender, then scans; a few minutes'
     Add-Clean $g tool 'Tune up drives' 'trim' 'TRIM for SSDs, defragment for hard drives'
     Add-Clean $g tool 'Check the Windows drive for errors' 'disk' 'Only looks; Windows keeps running'
     Add-Clean $g tool 'Repair Windows files' 'repair' 'Fixes damaged system files; 10 to 30 minutes'
+    Add-Clean $g tool 'Fix my internet' 'internet' 'Resets the network settings of Windows; needs a restart'
+    Add-Clean $g tool 'Fix Windows Update' 'update' 'For updates that get stuck or keep failing; a minute or two'
+    Add-Clean $g tool 'Repair broken icons' 'icons' 'For white or wrong icons and pictures; File Explorer restarts'
+    Add-Clean $g tool 'Reset the Microsoft Store' 'store' 'For a Store that does not load or download; your apps stay'
+    Add-Clean $g tool 'Choose a DNS server' 'dnsserver' 'Can block harmful sites or ads; you can go back any time'
+    Add-Clean $g tool 'Back up drivers' 'drivers' 'Copies your drivers to a folder you choose; can take a few minutes'
     Add-Clean $g tool 'Update all apps' 'apps' 'Through winget; accepts the license terms of each app'
     Add-Clean $g tool 'Clear the DNS cache' 'dns' 'Helps when one website will not open'
-    Add-Clean $g tool 'Uninstall programs' 'uninstall' 'Opens the list of installed programs in Windows Settings'
+    Add-Clean $g tool 'Installed apps in Windows Settings' 'uninstall' 'Also lists apps from the Microsoft Store'
     foreach ($c in @(Read-CommunityRules (Join-Path $script:DataDir 'Winapp2.ini'))) { Add-Clean 'More apps' files $c.Name $c.Rules $c.Note }
 }
 
@@ -923,19 +1113,14 @@ function Test-SafeFolder($Path) {
 }
 function Get-JunkFiles($Rule) {
     $root, $pattern, $days, $flat, $guard = $Rule -split '\|'
-    $limit = (Get-Date).AddDays(-[int]$days)
+    Add-Native
     $folders = if ($root -match '[*?]') { @(Get-Item -Path $root -Force -ErrorAction SilentlyContinue | Where-Object PSIsContainer | ForEach-Object FullName) } else { @($root) }
     foreach ($f in $folders) {
         if (-not (Test-SafeFolder $f)) { continue }
         # A whole-tree rule must never start at one of these, whatever TEMP is set to.
         if (-not $flat -and $f.TrimEnd('\') -in $env:SystemRoot, $env:USERPROFILE, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData, $env:LOCALAPPDATA, $env:APPDATA, "$env:SystemRoot\System32", (Split-Path $env:USERPROFILE)) { continue }
-        $todo = New-Object 'System.Collections.Generic.Stack[IO.DirectoryInfo]'; $todo.Push((New-Object IO.DirectoryInfo $f))
-        while ($todo.Count) {
-            $d = $todo.Pop()
-            try { $files = $d.GetFiles($pattern); $subs = if (-not $flat) { $d.GetDirectories() } } catch { continue }
-            foreach ($x in $files) { if (($script:Keep.Count -and (Test-Kept $x.FullName)) -or ($guard -and $x.FullName -match $script:PrivateData)) { continue }; if (-not ($x.Attributes -band [IO.FileAttributes]::ReparsePoint) -and ([int]$days -eq 0 -or ($x.LastWriteTime -lt $limit -and $x.CreationTime -lt $limit))) { $x } }
-            foreach ($s in $subs) { if (-not ($s.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $todo.Push($s) } }
-        }
+        $found = [WinUlt.Junk]::Find($f, $pattern, [int]$days, [bool]$flat)
+        if ($script:Keep.Count -or $guard) { foreach ($x in $found) { if (-not (($script:Keep.Count -and (Test-Kept $x.FullName)) -or ($guard -and $x.FullName -match $script:PrivateData))) { $x } } } else { $found }
     }
 }
 function Remove-JunkFiles($Rules) {
@@ -949,6 +1134,7 @@ function Remove-JunkFiles($Rules) {
     $freed
 }
 function Format-Size([long]$Bytes) { if ($Bytes -ge 1GB) { '{0:N1} GB' -f ($Bytes / 1GB) } elseif ($Bytes -ge 1MB) { '{0:N0} MB' -f ($Bytes / 1MB) } else { '{0:N0} KB' -f [Math]::Ceiling($Bytes / 1KB) } }
+function Format-Count([int]$n, $Word) { "$n $Word$(if ($n -ne 1) { 's' })" }
 function Get-OpenApps($Item) { @(Get-Process -Name $Item.Running -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name -Unique) }
 
 # ---- Clean up: startup programs and registry leftovers
@@ -1041,6 +1227,183 @@ function Remove-Leftover($Target) {
     if ($kind -eq 'value') { Remove-ItemProperty -LiteralPath $key -Name $value } else { Remove-Item -LiteralPath $key -Recurse -Force }
 }
 
+# ---- Shortcuts, empty folders and installer files of programs that are gone
+$script:LinkFolders = @('Desktop', 'CommonDesktopDirectory', 'StartMenu', 'CommonStartMenu' | ForEach-Object { [Environment]::GetFolderPath($_) })
+function Get-DeadShortcuts {
+    $sh = New-Object -ComObject WScript.Shell
+    foreach ($f in @(Get-OwnFiles $script:LinkFolders 0 10 | Where-Object Extension -eq '.lnk')) {
+        $to = try { $sh.CreateShortcut($f.FullName).TargetPath } catch { }
+        if (-not $to -or (Test-Kept $f.FullName) -or -not (Test-Gone $to)) { continue }
+        # Windows sometimes mixes up its two program folders, so look in both.
+        $x86 = ${env:ProgramFiles(x86)}; $other = if ($x86 -and $to -like "$x86\*") { $env:ProgramFiles + $to.Substring($x86.Length) } elseif ($x86 -and $to -like "$env:ProgramFiles\*") { $x86 + $to.Substring($env:ProgramFiles.Length) }
+        if ($other -and -not (Test-Gone $other)) { continue }
+        [pscustomobject]@{ Name = "Shortcut: $($f.BaseName)"; Target = $f.FullName; Note = "Points to a missing file: $to" }
+    }
+}
+$script:EmptyKeep = '^(\.|Microsoft|Windows|Common Files|Package|Temp|Programs$|VirtualStore|Reference Assemblies|MSBuild|ModifiableWindowsApps|USO|ssh$|regid\.|SoftwareDistribution|ConnectedDevicesPlatform|PlaceholderTile|D3DSCache|PeerDist|Publishers|CrashDumps|Comms$|Application Data|Uninstall Information|WinUltimate|NVIDIA|AMD|Intel|Internet Explorer|Desktop$|Documents$|Start Menu|Templates)'
+$script:EmptyPlaces = @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData, $env:LOCALAPPDATA, $env:APPDATA)
+# True when there is not a single file or link anywhere below, and nothing changed for a month.
+function Test-EmptyTree([IO.DirectoryInfo]$Dir) {
+    if ($Dir.LastWriteTime -gt (Get-Date).AddDays(-30) -or $Dir.CreationTime -gt (Get-Date).AddDays(-30) -or [int]$Dir.Attributes -band 0x406) { return $false }
+    try { foreach ($x in $Dir.EnumerateFileSystemInfos()) { if ($x -isnot [IO.DirectoryInfo] -or -not (Test-EmptyTree $x)) { return $false } } } catch { return $false }
+    $true
+}
+function Get-EmptyFolders {
+    foreach ($p in $script:EmptyPlaces | Where-Object { $_ -and [IO.Directory]::Exists($_) }) {
+        foreach ($d in (New-Object IO.DirectoryInfo $p).GetDirectories()) { if ($d.Name -notmatch $script:EmptyKeep -and -not (Test-Kept $d.FullName) -and (Test-EmptyTree $d)) { $d.FullName } }
+        Step-Window
+    }
+}
+# Windows only deletes a folder this way when it is empty, so a file that appeared meanwhile is safe.
+function Remove-EmptyTree($Path) { foreach ($d in [IO.Directory]::GetDirectories($Path)) { Remove-EmptyTree $d }; [IO.Directory]::Delete($Path) }
+# Windows keeps the installer of every program. A file no installed program or patch points to is left over.
+$script:InstallerDir = "$env:SystemRoot\Installer"; $script:InstallerKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData'
+function Get-OrphanInstallers {
+    $used = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    try {
+        # Any part that cannot be read could name a file, so then nothing counts as left over.
+        foreach ($owner in Get-ChildItem -LiteralPath $script:InstallerKey -ErrorAction Stop) {
+            foreach ($part in 'Products', 'Patches') {
+                $k = $owner.OpenSubKey($part); if (-not $k) { continue }
+                foreach ($n in $k.GetSubKeyNames()) { $x = $k.OpenSubKey($(if ($part -eq 'Products') { "$n\InstallProperties" } else { $n })); if ($x) { $v = "$($x.GetValue('LocalPackage'))"; if ($v) { [void]$used.Add((Split-Path $v -Leaf)) }; $x.Close() } }
+                $k.Close()
+            }
+        }
+        if (-not $used.Count) { return }
+        $old = (Get-Date).AddDays(-30)
+        Get-ChildItem -LiteralPath $script:InstallerDir -File -Force -ErrorAction Stop | Where-Object { $_.Extension -in '.msi', '.msp' -and -not $used.Contains($_.Name) -and $_.LastWriteTime -lt $old -and $_.CreationTime -lt $old }
+    } catch { }
+}
+
+# ---- Uninstall programs: runs each program's own uninstaller, then looks for what it left behind
+$script:Helpers = 'Redistributable|Runtime|\.NET|DirectX|Driver|Chipset|PhysX|GameInput|WebView2|Visual Studio Installer|Compatibility Fix|Vulkan|\bSDK\b'
+# Folder names that say nothing about which program they belong to, or that belong to many.
+$script:SharedNames = @('app', 'apps', 'application', 'applications', 'bin', 'cache', 'classes', 'client', 'clients', 'common', 'commonfiles', 'common7', 'companion', 'config', 'data', 'default', 'desktop', 'documents', 'downloads', 'drivers', 'driver', 'game', 'games', 'installer', 'intel', 'amd', 'launcher', 'local', 'logs', 'microsoft', 'google', 'nvidia', 'nvidiacorporation', 'mozilla', 'packagecache', 'packages', 'policies', 'program', 'programdata', 'programfiles', 'programfilesx86', 'programs', 'realtek', 'registeredapplications', 'roaming', 'software', 'startmenu', 'steam', 'steamapps', 'steamlibrary', 'system32', 'temp', 'tools', 'update', 'updater', 'users', 'windows', 'windowsapps', 'windowsnt', 'wow6432node', 'odbc', 'khronos', 'python')
+function Get-PlainName($Name) { ("$Name" -replace '[^\p{L}\p{Nd}]', '').ToLowerInvariant() }
+# Returns the program and its arguments. Paths with spaces are often written without quotes.
+function Split-Command($Command) {
+    $c = [Environment]::ExpandEnvironmentVariables("$Command").Trim()
+    if ($c -match '^"([^"]+)"\s*(.*)$') { $Matches[1]; $Matches[2] } elseif ($c -match '^(.+?\.(?:exe|com|bat|cmd))(?:\s+(.*))?$') { $Matches[1]; "$($Matches[2])" }
+}
+function Get-Programs {
+    foreach ($root in $script:UninstallKeys) {
+        $own = $root -like 'HKCU:*'; if ($own -and $script:SkipUserSettings) { continue }
+        foreach ($k in @(Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue)) {
+            $name = "$($k.GetValue('DisplayName'))".Trim(); $cmd = "$($k.GetValue('UninstallString'))".Trim()
+            if (-not $name -or $k.GetValue('SystemComponent') -eq 1 -or $k.GetValue('NoRemove') -eq 1 -or $k.GetValue('ParentKeyName') -or "$($k.GetValue('ReleaseType'))" -match 'Update|Hotfix') { continue }
+            # Windows Installer programs always go the same way, whatever their entry says.
+            if ($k.GetValue('WindowsInstaller') -eq 1 -and $k.PSChildName -match '^\{[0-9A-Fa-f-]{36}\}$') { $cmd = "`"$env:SystemRoot\System32\msiexec.exe`" /x $($k.PSChildName) /passive /norestart" }
+            if (-not $cmd) { continue }
+            $maker = "$($k.GetValue('Publisher'))".Trim(); $kb = $k.GetValue('EstimatedSize'); $size = if ($kb -is [int] -and $kb -gt 0) { [long]$kb * 1KB } else { [long]0 }
+            $note = (@($maker, "$($k.GetValue('DisplayVersion'))") | Where-Object { $_ }) -join ', '
+            [pscustomobject]@{ Id = "program/$root\$($k.PSChildName)"; Level = $(if ($name -match $script:Helpers) { 'Needed by others' } else { 'Installed programs' }); Kind = 'program'; Name = $name; Targets = @($cmd); Note = $note; Size = $size
+                Key = "$root\$($k.PSChildName)"; Maker = $maker; Folder = [Environment]::ExpandEnvironmentVariables("$($k.GetValue('InstallLocation'))").Trim('" ').Replace('/', '\').TrimEnd('\'); User = $own
+                # Games from Steam or Epic and web apps are removed by the program they came from.
+                Launcher = $cmd -match '://|--uninstall-app-id' }
+        }
+    }
+}
+# Starts a program without admin rights, as the signed-in user. Entries of one account can be written by any program, so they never get more.
+function Start-AsUser($File, $Arguments) {
+    if (-not (Test-Admin)) { [void]$(if ($Arguments) { Start-Process $File -ArgumentList $Arguments } else { Start-Process $File }); return }
+    $name = 'WinUltimate uninstall ' + [guid]::NewGuid().ToString('N')
+    $act = if ($Arguments) { New-ScheduledTaskAction -Execute "`"$File`"" -Argument $Arguments } else { New-ScheduledTaskAction -Execute "`"$File`"" }
+    $who = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited
+    $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+    [void](Register-ScheduledTask -TaskName $name -Action $act -Principal $who -Settings $set -Force)
+    try {
+        Start-ScheduledTask -TaskName $name; $end = (Get-Date).AddSeconds(10)
+        # 267011 means it has not run yet.
+        while ((Get-ScheduledTaskInfo -TaskName $name).LastTaskResult -eq 267011 -and (Get-Date) -lt $end) { Step-Window; Start-Sleep -Milliseconds 100 }
+    } finally { Unregister-ScheduledTask -TaskName $name -Confirm:$false }
+}
+# Many uninstallers start a copy of themselves and stop, so follow every program they start. Returns gone, still or launcher.
+function Invoke-Uninstall($App, [int]$Minutes = 30) {
+    $file, $arg = Split-Command $App.Targets[0]; if (-not $file) { throw 'Its uninstall command cannot be read' }
+    if (-not $App.Launcher -and (Test-Gone $file)) { throw 'Its uninstaller is missing. Clean up, Leftovers can remove the entry.' }
+    $since = (Get-Date).AddSeconds(-1); $ids = New-Object 'System.Collections.Generic.HashSet[int]'
+    if ($App.User -or $App.Launcher) { Start-AsUser $file $arg } else { $p = if ($arg) { Start-Process $file -ArgumentList $arg -PassThru } else { Start-Process $file -PassThru }; if ($p) { [void]$ids.Add($p.Id) } }
+    if ($App.Launcher) { return 'launcher' }
+    $end = (Get-Date).AddMinutes($Minutes); $idle = 0; $goneAt = $null
+    while (-not $script:StopNow -and (Get-Date) -lt $end) {
+        foreach ($x in 1..6) { Step-Window; Start-Sleep -Milliseconds 100 }
+        $new = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name, ExecutablePath, CommandLine, CreationDate | Where-Object { $_.CreationDate -ge $since })
+        do { $n = $ids.Count; foreach ($x in $new) { if ($ids.Contains([int]$x.ParentProcessId) -or $x.ExecutablePath -eq $file -or "$($x.CommandLine)".IndexOf($file, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or $x.Name -match '^(Au_|Un_[A-Z]|_iu\w+|_unins\w*)\.') { [void]$ids.Add([int]$x.ProcessId) } } } while ($ids.Count -gt $n)
+        # A goodbye page in the browser does not count as still working.
+        $busy = @($new | Where-Object { $ids.Contains([int]$_.ProcessId) -and $_.Name -notmatch '^(msedge|chrome|firefox|brave|opera|vivaldi|explorer|conhost)\.' }).Count
+        if (-not $goneAt -and -not (Test-Path -LiteralPath $App.Key)) { $goneAt = Get-Date }
+        $idle = if ($busy) { 0 } else { $idle + 1 }
+        if ($idle -ge 4 -or ($goneAt -and ((Get-Date) - $goneAt).TotalSeconds -gt 60)) { break }
+    }
+    if (Test-Path -LiteralPath $App.Key) { 'still' } else { 'gone' }
+}
+# Only folders and keys named exactly like the program, and never one that another installed program uses.
+function Get-LeftBehind($App, $Others) {
+    $maker = "$($App.Maker)" -replace '(?i)[,.]|\b(inc|llc|ltd|limited|corp|corporation|gmbh|co|sa|sl|ab|bv|software|the)\b', '' -replace '\s+', ' '
+    $clean = "$($App.Name)" -replace '\s*\([^)]*\)', '' -replace '(?i)\s+(version\s+)?v?\d+(\.\d+)+.*$', '' -replace '(?i)\s+(x64|x86|64-bit|32-bit)\b.*$', ''
+    $names = @(Get-PlainName $clean); $mk = Get-PlainName $maker
+    if ($mk.Length -ge 3 -and $names[0].StartsWith($mk) -and $names[0].Length -gt $mk.Length + 2) { $short = $names[0].Substring($mk.Length) } else { $short = $null }
+    $good = { param($n) $n.Length -ge 3 -and $n -notin $script:SharedNames }
+    $names = @($names | Where-Object { & $good $_ })
+    $inside = @($names) + @($short) | Where-Object { $_ -and $_.Length -ge 3 -and $_ -notin 'app', 'update', 'updater', 'common', 'launcher', 'installer' }
+    $used = @(foreach ($o in $Others) { $o.Folder; if (-not $o.Launcher) { (Split-Command $o.Targets[0])[0] } }) | Where-Object { $_ -match '^[A-Za-z]:\\' }
+    $places = @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData); if (-not $script:SkipUserSettings) { $places += $env:LOCALAPPDATA, "$env:LOCALAPPDATA\Programs", $env:APPDATA, "$env:USERPROFILE\AppData\LocalLow" }
+    if ($script:LeftPlaces) { $places = $script:LeftPlaces }
+    $dirs = @()
+    if ($App.Folder -match '^[A-Za-z]:\\[^\\]+' -and (Get-PlainName (Split-Path $App.Folder -Leaf)) -in (@($names) + @($inside | Where-Object { & $good $_ }))) { $dirs += $App.Folder }
+    foreach ($p in $places | Where-Object { $_ -and [IO.Directory]::Exists($_) }) {
+        foreach ($d in [IO.Directory]::GetDirectories($p)) {
+            $n = Get-PlainName (Split-Path $d -Leaf)
+            if ($n -in $names) { $dirs += $d }
+            elseif ($mk.Length -ge 3 -and $n -eq $mk) { try { foreach ($x in [IO.Directory]::GetDirectories($d)) { if ((Get-PlainName (Split-Path $x -Leaf)) -in $inside) { $dirs += $x } } } catch { } }
+        }
+    }
+    foreach ($d in $dirs | Select-Object -Unique) {
+        if (-not [IO.Directory]::Exists($d) -or -not (Test-LeftFolder $d) -or @($used | Where-Object { "$_\".StartsWith("$d\", [StringComparison]::OrdinalIgnoreCase) }).Count) { continue }
+        $size = [long](Get-OwnFiles $d 0 5 | Measure-Object Length -Sum).Sum
+        [pscustomobject]@{ Id = "left/$d"; Level = 'Left behind'; Kind = 'leftdir'; Name = $d; Targets = @($d); Note = "Left by $clean. Can hold your settings, saves or projects."; Size = $size }
+    }
+    $roots = @('HKLM:\SOFTWARE', 'HKLM:\SOFTWARE\WOW6432Node'); if (-not $script:SkipUserSettings) { $roots += 'HKCU:\Software' }
+    if ($script:LeftRoots) { $roots = $script:LeftRoots }
+    foreach ($root in $roots) {
+        foreach ($k in @(Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue)) {
+            $n = Get-PlainName $k.PSChildName
+            $hit = if ($n -in $names) { "$root\$($k.PSChildName)" } elseif ($mk.Length -ge 3 -and $n -eq $mk) { Get-ChildItem -LiteralPath "$root\$($k.PSChildName)" -ErrorAction SilentlyContinue | Where-Object { (Get-PlainName $_.PSChildName) -in $inside } | ForEach-Object { "$root\$($k.PSChildName)\$($_.PSChildName)" } }
+            foreach ($h in $hit) { [pscustomobject]@{ Id = "left/$h"; Level = 'Left behind'; Kind = 'leftkey'; Name = "Registry: $($h -replace ':', '')"; Targets = @("key|$h|"); Note = "Settings of $clean. A backup is saved first."; Size = [long]0 } }
+        }
+    }
+}
+# A real folder at least two levels deep that is not one of Windows' own places.
+function Test-LeftFolder($Path) {
+    $p = $Path.TrimEnd('\')
+    $never = @($env:SystemRoot, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData, $env:USERPROFILE, (Split-Path $env:USERPROFILE), $env:LOCALAPPDATA, $env:APPDATA, $script:DataDir, (Get-DownloadsFolder)) + @('Desktop', 'MyDocuments', 'MyPictures', 'MyVideos', 'MyMusic' | ForEach-Object { [Environment]::GetFolderPath($_) })
+    foreach ($n in $never) { if ($n -and "$n\".StartsWith("$p\", [StringComparison]::OrdinalIgnoreCase)) { return $false } }
+    $p -match '^[A-Za-z]:\\[^\\]+' -and -not "$p\".StartsWith("$env:SystemRoot\", [StringComparison]::OrdinalIgnoreCase) -and -not (Test-Kept $p) -and (Test-SafeFolder $p)
+}
+# Windows deletes for good, without asking, when the Recycle Bin is off or too small. This finds out first.
+function Test-BinFits($Path, [long]$Size) {
+    foreach ($h in 'HKCU:', 'HKLM:') { if ((Get-RegValue "$h\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer" 'NoRecycleFiles') -eq 1) { return $false } }
+    $id = try { [regex]::Match("$((Get-Volume -DriveLetter $Path.Substring(0, 1) -ErrorAction Stop).UniqueId)", '\{[0-9a-fA-F-]+\}').Value } catch { }
+    if (-not $id) { return $false }
+    $k = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\$id"
+    if ((Get-RegValue $k 'NukeOnDelete') -eq 1) { return $false }
+    # Without a number Windows picks a size itself, at least 5 percent of the drive.
+    $max = Get-RegValue $k 'MaxCapacity'; $room = if ($max -is [int]) { [long]$max * 1MB } else { [long]((New-Object IO.DriveInfo $Path.Substring(0, 1)).TotalSize * 0.05) }
+    $Size -lt $room
+}
+function Move-ToBin($Path) {
+    $size = if ([IO.File]::Exists($Path)) { (New-Object IO.FileInfo $Path).Length } else { [long](Get-OwnFiles $Path 0 60 | Measure-Object Length -Sum).Sum; if ($script:FilesCut) { throw 'Too many files to check. Delete it yourself in File Explorer.' } }
+    if (-not (Test-BinFits $Path $size)) { throw 'Your Recycle Bin is off or too small for this, so nothing was deleted.' }
+    Add-Type -AssemblyName Microsoft.VisualBasic
+    if ([IO.File]::Exists($Path)) { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($Path, 'OnlyErrorDialogs', 'SendToRecycleBin'); return }
+    [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($Path, 'OnlyErrorDialogs', 'SendToRecycleBin')
+}
+function Remove-LeftBehind($Item) {
+    if ($Item.Kind -eq 'leftkey') { Remove-Leftover $Item.Targets[0]; return }
+    if (-not (Test-LeftFolder $Item.Targets[0])) { throw 'This folder is protected' }
+    Move-ToBin $Item.Targets[0]
+}
+
 # ---- Clean up: tools
 # Runs a program while the window stays alive. Returns its exit code.
 function Wait-Program($File, $Arguments) {
@@ -1079,8 +1442,7 @@ function Get-HealthReport {
     "WinUltimate health report, $(Get-Date -Format 'yyyy-MM-dd HH:mm')"
     $os = Get-CimInstance Win32_OperatingSystem
     '', "$($os.Caption) build $($os.BuildNumber), last started $($os.LastBootUpTime)"
-    $wait = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') -or (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')
-    "Restart needed to finish updates: $(if ($wait) { 'yes' } else { 'no' })"
+    "Restart needed to finish updates: $(if (Test-RestartNeeded) { 'yes' } else { 'no' })"
     '', 'DRIVES'
     Get-PhysicalDisk | ForEach-Object { "  $($_.FriendlyName): $($_.MediaType), $($_.HealthStatus)" }
     Get-Volume | Where-Object { $_.DriveLetter -and $_.DriveType -eq 'Fixed' } | ForEach-Object { "  $($_.DriveLetter): $(Format-Size $_.SizeRemaining) free of $(Format-Size $_.Size)" }
@@ -1108,6 +1470,157 @@ function Get-DuplicateReport($Folders) {
     "Space used by extra copies: $(Format-Size $total)"
     if ($script:FilesCut) { 'Stopped after a minute, so this list is not complete.' }
 }
+# The current settings are saved first. netsh can read that file again.
+function Repair-Internet {
+    New-DataDir; $net = "$env:SystemRoot\System32\netsh.exe"
+    $file = Join-Path $script:DataDir ('network-{0:yyyyMMdd-HHmmss}.txt' -f (Get-Date))
+    [void](Wait-Program "$env:SystemRoot\System32\cmd.exe" "/d /c `"`"$net`" interface dump > `"$file`"`"")
+    if (-not (Test-Path -LiteralPath $file) -or (Get-Item -LiteralPath $file).Length -lt 100) { throw 'No backup of your network settings could be made, so nothing was changed.' }
+    Clear-DnsClientCache
+    $c = Wait-Program $net 'winsock reset'; if ($c) { throw "The network reset stopped with code $c" }
+    # Windows answers 1 here when it keeps one protected value. The rest is reset.
+    foreach ($a in 'interface ipv4 reset', 'interface ipv6 reset') { $c = Wait-Program $net $a; if ($c -notin 0, 1) { throw "The network reset stopped with code $c" } }
+    "Network settings: reset. Restart your PC now to finish.", "Your old settings are in $file. To put them back, run as admin: netsh -f `"$file`""
+}
+$script:UpdateFolders = "$env:SystemRoot\SoftwareDistribution", "$env:SystemRoot\System32\catroot2"
+function Test-RestartNeeded { (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') -or (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') }
+function Get-RunningServices($Names) { foreach ($n in $Names) { $s = Get-Service $n -ErrorAction SilentlyContinue; if ($s) { @($s.DependentServices) + $s | Where-Object Status -eq 'Running' | ForEach-Object Name } } }
+function Stop-ServiceNow($Name) {
+    Stop-Service -Name $Name -Force -NoWait -ErrorAction SilentlyContinue -WarningAction SilentlyContinue
+    $end = (Get-Date).AddSeconds(30); while ((Get-Service $Name).Status -ne 'Stopped' -and (Get-Date) -lt $end) { Step-Window; Start-Sleep -Milliseconds 150 }
+}
+# Moves the download folders of Windows Update aside. Windows makes new ones.
+function Repair-WindowsUpdate {
+    if ((Get-ServiceStart 'wuauserv') -eq 'disabled') { throw 'The Windows Update service is turned off, probably by another tool. Turn it on there first.' }
+    if (Test-RestartNeeded) { throw 'Windows is waiting for a restart to finish an update. Restart first, then try again.' }
+    $ran = @(Get-RunningServices 'UsoSvc', 'wuauserv', 'BITS', 'DoSvc', 'CryptSvc' | Select-Object -Unique); $bad = @(); $moved = 0
+    try {
+        foreach ($f in $script:UpdateFolders) {
+            if (-not (Test-Path -LiteralPath $f)) { continue }
+            $old = "$f.WinUltimate-old"; $ok = $false
+            if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
+            # Windows can start a service again in between, so try a few times.
+            foreach ($try in 1..4) { foreach ($n in $ran) { Stop-ServiceNow $n }; try { [IO.Directory]::Move($f, $old); $ok = $true; $moved++; break } catch { Start-Sleep -Milliseconds 500 } }
+            if (-not $ok) { $bad += Split-Path $f -Leaf }
+        }
+    } finally { foreach ($n in $ran) { Start-Service -Name $n -ErrorAction SilentlyContinue -WarningAction SilentlyContinue } }
+    if (-not $moved) { throw 'Windows is still using its update files. Restart and try again.' }
+    'Windows Update: reset. Open Windows Update and select Check for updates.'
+    if ($bad) { "Windows kept using $($bad -join ', '). If updates still fail, restart and run this again." }
+}
+function Repair-Icons {
+    Add-Native; $session = (Get-Process -Id $PID).SessionId
+    $files = @(Get-ChildItem -LiteralPath "$env:LOCALAPPDATA\Microsoft\Windows\Explorer" -Force -File -ErrorAction SilentlyContinue | Where-Object Name -match '^(iconcache|thumbcache).*\.db$' | ForEach-Object FullName)
+    if (Test-Path -LiteralPath "$env:LOCALAPPDATA\IconCache.db") { $files += "$env:LOCALAPPDATA\IconCache.db" }
+    $shell = @(Get-Process explorer -ErrorAction SilentlyContinue | Where-Object SessionId -eq $session | ForEach-Object Id)
+    $job = [WinUlt.IconRepair]::Start([int[]]$shell, [string[]]$files)
+    while (-not $job.Done) { Step-Window; Start-Sleep -Milliseconds 50 }
+    # Windows normally brings the taskbar back itself. Make sure it does.
+    $end = (Get-Date).AddSeconds(8); while (-not (Get-Process explorer -ErrorAction SilentlyContinue | Where-Object SessionId -eq $session) -and (Get-Date) -lt $end) { Step-Window; Start-Sleep -Milliseconds 200 }
+    if (-not (Get-Process explorer -ErrorAction SilentlyContinue | Where-Object SessionId -eq $session)) { Start-AsUser "$env:SystemRoot\explorer.exe" }
+    if ($job.Error) { throw $job.Error }
+    "Icons: $($job.Deleted) picture caches removed. Windows makes them again."; if ($job.Kept) { "$($job.Kept) were in use. Restart and run this again if icons are still wrong." }
+}
+function Reset-Store {
+    if (-not (Get-AppxPackage Microsoft.WindowsStore)) { throw 'The Microsoft Store is not on this PC. You can get it under Add back.' }
+    Start-AsUser "$env:SystemRoot\System32\wsreset.exe"; 'The Store is being reset. It opens by itself when it is ready.'
+}
+# ---- DNS server of the current connection
+$script:DnsServers = @(
+    @{ Name = 'Cloudflare: does not filter'; Servers = '1.1.1.1', '1.0.0.1', '2606:4700:4700::1111', '2606:4700:4700::1001'; Doh = 'https://cloudflare-dns.com/dns-query' }
+    @{ Name = 'Cloudflare for families: blocks harmful and adult sites'; Servers = '1.1.1.3', '1.0.0.3', '2606:4700:4700::1113', '2606:4700:4700::1003'; Doh = 'https://family.cloudflare-dns.com/dns-query' }
+    @{ Name = 'Quad9: blocks harmful sites'; Servers = '9.9.9.9', '149.112.112.112', '2620:fe::fe', '2620:fe::9'; Doh = 'https://dns.quad9.net/dns-query' }
+    @{ Name = 'AdGuard: blocks ads and trackers'; Servers = '94.140.14.14', '94.140.15.15', '2a10:50c0::ad1:ff', '2a10:50c0::ad2:ff'; Doh = 'https://dns.adguard-dns.com/dns-query' }
+    @{ Name = 'Google: does not filter'; Servers = '8.8.8.8', '8.8.4.4', '2001:4860:4860::8888', '2001:4860:4860::8844'; Doh = 'https://dns.google/dns-query' }
+    @{ Name = 'Automatic: from your router or internet provider'; Servers = @(); Doh = '' }
+)
+function Get-DnsBackup { Join-Path $script:DataDir 'dns-before.json' }
+function Get-DnsOptions { $script:DnsServers | ForEach-Object { $_.Name }; if (Test-Path -LiteralPath (Get-DnsBackup)) { 'Back to what you had before' } }
+# Connections that lead to the internet, without VPNs. Windows keeps addresses you typed yourself in the registry.
+function Get-DnsAdapters {
+    foreach ($c in @(Get-NetRoute -DestinationPrefix '0.0.0.0/0', '::/0' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty InterfaceIndex -Unique)) {
+        $a = Get-NetAdapter -InterfaceIndex $c -ErrorAction SilentlyContinue; if (-not $a -or $a.Status -ne 'Up' -or -not ($a.HardwareInterface -or $a.InterfaceDescription -like 'Hyper-V Virtual*')) { continue }
+        $own = foreach ($v in 'Tcpip', 'Tcpip6') { "$(Get-RegValue "HKLM:\SYSTEM\CurrentControlSet\Services\$v\Parameters\Interfaces\$($a.InterfaceGuid)" 'NameServer')" -split '[,\s]+' | Where-Object { $_ } }
+        [pscustomobject]@{ Guid = "$($a.InterfaceGuid)"; Name = $a.Name; Servers = @($own) }
+    }
+}
+function Set-DnsServers($Guid, $Servers) {
+    $a = Get-NetAdapter | Where-Object InterfaceGuid -eq $Guid; if (-not $a) { throw 'That network adapter is gone' }
+    if (@($Servers).Count) { Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ServerAddresses $Servers } else { Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ResetServerAddresses }
+}
+# Windows 11 can encrypt these requests. If that fails it uses the normal way, so the internet keeps working.
+function Set-DnsEncryption($Servers, $Template) {
+    if (-not (Get-Command Set-DnsClientDohServerAddress -ErrorAction SilentlyContinue)) { return }
+    foreach ($s in $Servers) {
+        try {
+            $x = @{ ServerAddress = $s; AutoUpgrade = $true; AllowFallbackToUdp = $true; ErrorAction = 'Stop' }
+            if (Get-DnsClientDohServerAddress -ServerAddress $s -ErrorAction SilentlyContinue) { [void](Set-DnsClientDohServerAddress @x) } else { [void](Add-DnsClientDohServerAddress @x -DohTemplate $Template) }
+        } catch { }
+    }
+}
+function Test-DnsWorks {
+    Clear-DnsClientCache
+    foreach ($try in 1..3) { Step-Window; try { if (Resolve-DnsName 'www.microsoft.com' -Type A -DnsOnly -QuickTimeout -ErrorAction Stop) { return $true } } catch { Start-Sleep -Milliseconds 700 } }
+    $false
+}
+function Set-DnsChoice([int]$Index) {
+    if ($Index -lt 0) { throw 'Nothing was chosen' }
+    $file = Get-DnsBackup
+    if ($Index -eq $script:DnsServers.Count) {
+        $old = @(Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_ }); $bad = 0
+        foreach ($o in $old) { $list = @($o.Servers | Where-Object { $_ -as [Net.IPAddress] }); try { Set-DnsServers "$($o.Guid)" $list } catch { $bad++ } }
+        Clear-DnsClientCache; Remove-Item -LiteralPath $file; if ($bad) { throw 'One of your old connections is gone, so it was skipped.' }; return 'DNS: back to what you had before.'
+    }
+    $d = $script:DnsServers[$Index]; if (-not $d) { throw 'Nothing was chosen' }
+    $now = @(Get-DnsAdapters); if (-not $now.Count) { throw 'No internet connection was found. Connect first, then try again.' }
+    $worked = Test-DnsWorks
+    New-DataDir; $saved = @(if (Test-Path -LiteralPath $file) { Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_ } })
+    # The first setting of each connection is the one worth keeping.
+    $all = $saved + @($now | Where-Object { $_.Guid -notin @($saved | ForEach-Object Guid) }); ConvertTo-Json -InputObject @($all) -Depth 4 | Out-File -LiteralPath $file -Encoding UTF8
+    try { if ($d.Doh) { Set-DnsEncryption $d.Servers $d.Doh }; foreach ($a in $now) { Set-DnsServers $a.Guid $d.Servers } } catch { $why = $_.Exception.Message; foreach ($a in $now) { try { Set-DnsServers $a.Guid $a.Servers } catch { } }; throw $why }
+    if ($worked -and -not (Test-DnsWorks)) { foreach ($a in $now) { Set-DnsServers $a.Guid $a.Servers }; Clear-DnsClientCache; throw 'Websites could not be found with this server, so your old setting was put back.' }
+    "DNS for $(@($now | ForEach-Object Name) -join ', '): $($d.Name)."
+}
+function Select-Folder($Text) { $d = New-Object Windows.Forms.FolderBrowserDialog -Property @{ Description = $Text }; if ("$($d.ShowDialog())" -eq 'OK') { $d.SelectedPath } }
+function Backup-Drivers {
+    $to = Select-Folder 'Choose where to save your drivers, best on a USB stick or another drive'; if (-not $to) { return 'Nothing was saved.' }
+    $dir = Join-Path $to ('Drivers {0:yyyy-MM-dd HHmm}' -f (Get-Date)); [void](New-Item -ItemType Directory $dir -Force)
+    $c = Wait-Program "$env:SystemRoot\System32\pnputil.exe" "/export-driver * `"$dir`""
+    $n = @([IO.Directory]::GetFiles($dir, '*.inf', 'AllDirectories')).Count
+    if (-not $n) { try { [IO.Directory]::Delete($dir) } catch { }; throw "No drivers were saved (code $c)" }
+    "Saved: $(Format-Count $n 'driver') in $dir"; if ($c) { "Some could not be copied (code $c)." }
+    'To use them: Device Manager, right-click the device, Update driver, Browse my computer, and choose this folder.'
+}
+function Get-ExtensionReport {
+    'Browser extensions. Nothing was changed.', 'Remove one inside the browser itself. Look closely at any you do not know, above all those marked with !.', ''
+    $wide = '<all_urls>|^(\*|https?|http\*)://\*/'
+    $total = 0
+    foreach ($b in $script:Browsers) {
+        foreach ($pr in @(Get-Item -Path "$($b[1])\Default\Extensions", "$($b[1])\Profile *\Extensions" -ErrorAction SilentlyContinue)) {
+            $lines = foreach ($e in $pr.GetDirectories()) {
+                $v = $e.GetDirectories() | Where-Object { Test-Path -LiteralPath "$($_.FullName)\manifest.json" } | Sort-Object LastWriteTime -Descending | Select-Object -First 1; if (-not $v) { continue }
+                $m = try { [IO.File]::ReadAllText("$($v.FullName)\manifest.json") | ConvertFrom-Json } catch { }
+                $name = "$($m.name)"
+                if ($name -match '^__MSG_(.+)__$') {
+                    $key = $Matches[1]; $name = $e.Name
+                    foreach ($l in "$($m.default_locale)", 'en', 'en_US') { $f = "$($v.FullName)\_locales\$l\messages.json"; if ($l -and (Test-Path -LiteralPath $f) -and [IO.File]::ReadAllText($f) -match "(?is)`"$([regex]::Escape($key))`"\s*:\s*\{[^{}]*?`"message`"\s*:\s*`"((?:[^`"\\]|\\.)*)`"") { $name = $Matches[1] -replace '\\(["\\/])', '$1'; break } }
+                }
+                if (-not $name) { $name = $e.Name }
+                $asks = @($m.permissions) + @($m.host_permissions) + @($m.content_scripts | ForEach-Object { $_.matches }) | Where-Object { $_ -is [string] }
+                $all = @(@($asks) -match $wide).Count -gt 0; $store = "$($m.update_url)" -match '^https://(clients2\.google\.com|edge\.microsoft\.com|extension-updates\.opera\.com)/'
+                "  $(if (-not $store) { '!' } else { ' ' }) $name $($m.version)$(if ($all) { '  - can read every website' })$(if (-not $store) { '  - not from a known store' })"
+            }
+            if ($lines) { "$($b[0]), $($pr.Parent.Name)"; $lines | Sort-Object; $total += @($lines).Count; '' }
+        }
+    }
+    foreach ($f in @(Get-Item -Path "$env:APPDATA\Mozilla\Firefox\Profiles\*\extensions.json" -ErrorAction SilentlyContinue)) {
+        $j = try { [IO.File]::ReadAllText($f.FullName) | ConvertFrom-Json } catch { }
+        $lines = foreach ($a in $j.addons | Where-Object { $_.type -eq 'extension' -and $_.location -eq 'app-profile' }) { $all = @(@($a.userPermissions.origins) -match $wide).Count -gt 0; $signed = $a.signedState -ge 1; "  $(if ($signed) { ' ' } else { '!' }) $($a.defaultLocale.name) $($a.version)$(if (-not $a.active) { '  - turned off' })$(if ($all) { '  - can read every website' })$(if (-not $signed) { '  - not checked by Mozilla' })" }
+        if ($lines) { "Firefox, $($f.Directory.Name)"; $lines | Sort-Object; $total += @($lines).Count; '' }
+    }
+    if ($total) { "$(Format-Count $total 'extension') found." } else { 'None found.' }
+    'Extensions a developer loaded from another folder are not listed.'
+}
 # Returns a line for the result box, or nothing.
 function Invoke-Tool($Name) {
     switch ($Name) {
@@ -1133,6 +1646,13 @@ function Invoke-Tool($Name) {
             $c = Wait-Program $w.Source 'upgrade --all --silent --disable-interactivity --accept-package-agreements --accept-source-agreements'
             if ($c) { "App updates: some could not be installed ($c). Close your apps and try again." } else { 'Apps: updated.' }
         }
+        'extensions' { Show-TextFile 'browser-extensions.txt' (Get-ExtensionReport); 'The list of browser extensions was opened.' }
+        'icons'      { Repair-Icons }
+        'store'      { Reset-Store }
+        'dnsserver'  { Set-DnsChoice $script:Picked }
+        'drivers'    { Backup-Drivers }
+        'internet'   { Repair-Internet }
+        'update'     { Repair-WindowsUpdate }
         'dns'        { Clear-DnsClientCache; 'The DNS cache is empty.' }
         'uninstall'  { Start-Process explorer.exe 'ms-settings:appsfeatures'; 'Windows Settings was opened.' }
     }
@@ -1157,7 +1677,7 @@ function Update-CleanScan($Only) {
     foreach ($i in $script:CleanCatalog) {
         if ($Only -and $i.Level -ne $Only) { continue }
         switch ($i.Kind) {
-            { $_ -in 'files', 'delivery' } { $all = @(foreach ($r in $i.Targets) { Get-JunkFiles $r }); $i.Size = [long]($all | Measure-Object Length -Sum).Sum; $i.Count = $all.Count; $i.Top = @($all | Sort-Object Length -Descending | Select-Object -First 100); $i.Show = $i.Size -gt 0 }
+            { $_ -in 'files', 'delivery' } { $all = [IO.FileInfo[]]@(foreach ($r in $i.Targets) { Get-JunkFiles $r }); Add-Native; $i.Size = [WinUlt.Junk]::Size($all); $i.Count = $all.Count; $i.Top = [WinUlt.Junk]::Biggest($all, 100); $i.Show = $i.Size -gt 0 }
             'winclean' { }
             'bin'      { Add-Native; $n = [WinUlt.Native]::RecycleBin(); $i.Size = $n[0]; $i.Show = $n[1] -gt 0 }
             'recent'   { $i.Show = @($i.Targets | Where-Object { Test-Path -LiteralPath $_ }).Count -gt 0 }
@@ -1169,6 +1689,9 @@ function Update-CleanScan($Only) {
     if ($Only) { $script:CleanItems = @($script:CleanCatalog | Where-Object Show); return }
     foreach ($e in @(Get-StartupEntries | Where-Object { $_.On -and $_.Name -notmatch $script:KeepStartup })) { Add-Clean 'Startup programs' startup "Do not start $($e.Name)" $e.Id 'You can still open it yourself; Add back turns it on again'; $script:CleanCatalog[$script:CleanCatalog.Count - 1].Show = $true }
     foreach ($e in @(Get-Leftovers)) { Add-Clean 'Leftovers in the registry' leftover $e.Name $e.Target $e.Note; $script:CleanCatalog[$script:CleanCatalog.Count - 1].Show = $true }
+    foreach ($e in @(Get-DeadShortcuts)) { Add-Clean 'Leftovers in the registry' shortcut $e.Name $e.Target $e.Note; $x = $script:CleanCatalog[$script:CleanCatalog.Count - 1]; $x.Id = "shortcut/$($e.Target)"; $x.Show = $true }
+    $e = @(Get-EmptyFolders); if ($e) { Add-Clean 'Leftovers in the registry' emptydir 'Empty program folders' $e "$(Format-Count $e.Count 'folder') without a single file"; $script:CleanCatalog[$script:CleanCatalog.Count - 1].Show = $true }
+    $e = @(Get-OrphanInstallers); if ($e) { Add-Clean 'Leftovers in the registry' msi 'Leftover installer files' @($e | ForEach-Object FullName) "$(Format-Count $e.Count 'file') no installed program uses; frees space once you empty the Recycle Bin"; $x = $script:CleanCatalog[$script:CleanCatalog.Count - 1]; $x.Size = [long]($e | Measure-Object Length -Sum).Sum; $x.Show = $true }
     $script:CleanItems = @($script:CleanCatalog | Where-Object Show)
 }
 function Invoke-Clean($Items, [scriptblock]$Report) {
@@ -1187,6 +1710,9 @@ function Invoke-Clean($Items, [scriptblock]$Report) {
                 'recent'   { $freed += Remove-JunkFiles "$env:APPDATA\Microsoft\Windows\Recent|*.lnk|0|flat"; foreach ($k in $i.Targets) { if (Test-Path -LiteralPath $k) { Remove-Item -LiteralPath $k -Recurse -Force } } }
                 'startup'  { Set-StartupEntry $i.Targets[0] $false }
                 'leftover' { Remove-Leftover $i.Targets[0]; $script:LeftoverSaved = $true }
+                'shortcut' { if ([IO.Path]::GetExtension($i.Targets[0]) -eq '.lnk') { Move-ToBin $i.Targets[0] } }
+                'emptydir' { $n = 0; foreach ($d in $i.Targets) { try { Remove-EmptyTree $d } catch { $n++ } }; if ($n) { throw "$(Format-Count $n 'folder') could not be deleted" } }
+                'msi'      { $still = @(Get-OrphanInstallers | ForEach-Object FullName); foreach ($f in $i.Targets) { if ($f -in $still) { Move-ToBin $f } }; $done += 'Installer files are in the Recycle Bin. Empty it to free the space.' }
                 'tool'     { $done += @(Invoke-Tool $i.Targets[0]) }
             }
         } catch { $bad += "$($i.Name): $($_.Exception.Message)" }
@@ -1265,6 +1791,8 @@ $script:Xaml = @'
           <RadioButton x:Name="NavClean" Style="{StaticResource Nav}" Tag="&#xE74D;" Content="Clean up"/>
           <RadioButton x:Name="NavStrip" Style="{StaticResource Nav}" Tag="&#xE9E9;" Content="Remove and tweak"/>
           <RadioButton x:Name="NavBack" Style="{StaticResource Nav}" Tag="&#xE7A7;" Content="Add back"/>
+          <RadioButton x:Name="NavPrograms" Style="{StaticResource Nav}" Tag="&#xE71D;" Content="Uninstall programs"/>
+          <RadioButton x:Name="NavSpace" Style="{StaticResource Nav}" Tag="&#xEDA2;" Content="Disk space"/>
           <RadioButton x:Name="NavTools" Style="{StaticResource Nav}" Tag="&#xE90F;" Content="Check and repair"/>
         </StackPanel></DockPanel></Border>
       <Grid Grid.Column="1"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
@@ -1272,6 +1800,7 @@ $script:Xaml = @'
           <DockPanel><TextBlock x:Name="Big" DockPanel.Dock="Right" FontSize="26" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/><TextBlock x:Name="Title" FontSize="26" FontWeight="SemiBold"/></DockPanel>
           <TextBlock x:Name="Intro" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
           <ProgressBar x:Name="Progress" Margin="0,12,0,0" Maximum="100" Visibility="Hidden"/>
+          <Button x:Name="Stop" HorizontalAlignment="Left" Margin="0,10,0,0" Visibility="Collapsed"/>
         </StackPanel>
         <Grid x:Name="ListPage" Grid.Row="1" Margin="28,0,20,0" Visibility="Collapsed"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <Border Grid.ColumnSpan="2" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6" Margin="0,0,8,10"><DockPanel>
@@ -1286,8 +1815,8 @@ $script:Xaml = @'
               <CheckBox x:Name="Tick" DockPanel.Dock="Left" IsChecked="{Binding On}" Margin="0,0,14,0" VerticalAlignment="Center" Focusable="False" AutomationProperties.Name="{Binding Name}"/>
               <TextBlock x:Name="ToolIcon" DockPanel.Dock="Left" Style="{StaticResource Icon}" Text="{Binding Icon}" Margin="0,0,14,0" Foreground="{DynamicResource Accent}" Visibility="Collapsed"/>
               <TextBlock x:Name="Side" DockPanel.Dock="Right" Text="{Binding Right}" VerticalAlignment="Center" Margin="12,0,0,0" Foreground="{DynamicResource Muted}"/>
-              <StackPanel VerticalAlignment="Center"><TextBlock Text="{Binding Name}" TextWrapping="Wrap"/><TextBlock Text="{Binding Note}" Foreground="{DynamicResource Muted}" FontSize="13" TextWrapping="Wrap"/></StackPanel></DockPanel>
-              <DataTemplate.Triggers><DataTrigger Binding="{Binding IsTool}" Value="True"><Setter TargetName="Tick" Property="Visibility" Value="Collapsed"/><Setter TargetName="ToolIcon" Property="Visibility" Value="Visible"/></DataTrigger><DataTrigger Binding="{Binding Warn}" Value="True"><Setter TargetName="Side" Property="Foreground" Value="{DynamicResource Warn}"/></DataTrigger></DataTemplate.Triggers></DataTemplate></ListBox.ItemTemplate>
+              <StackPanel VerticalAlignment="Center"><TextBlock Text="{Binding Name}" TextWrapping="Wrap"/><TextBlock Text="{Binding Note}" Foreground="{DynamicResource Muted}" FontSize="13" TextWrapping="Wrap"/><ProgressBar x:Name="Part" Value="{Binding Share, Mode=OneWay}" Maximum="100" Margin="0,5,0,0" Visibility="Collapsed"/></StackPanel></DockPanel>
+              <DataTemplate.Triggers><DataTrigger Binding="{Binding HasShare}" Value="True"><Setter TargetName="Part" Property="Visibility" Value="Visible"/></DataTrigger><DataTrigger Binding="{Binding IsTool}" Value="True"><Setter TargetName="Tick" Property="Visibility" Value="Collapsed"/><Setter TargetName="ToolIcon" Property="Visibility" Value="Visible"/></DataTrigger><DataTrigger Binding="{Binding Warn}" Value="True"><Setter TargetName="Side" Property="Foreground" Value="{DynamicResource Warn}"/></DataTrigger></DataTemplate.Triggers></DataTemplate></ListBox.ItemTemplate>
           </ListBox>
           <TextBlock x:Name="Empty" Grid.Row="1" HorizontalAlignment="Center" Margin="0,60" Foreground="{DynamicResource Muted}" Visibility="Collapsed"/>
           <Border x:Name="Detail" Grid.Row="1" Grid.Column="1" Width="290" Background="{DynamicResource Card}" CornerRadius="8" Padding="16" Margin="8,0,8,0" Visibility="Collapsed"><DockPanel>
@@ -1300,6 +1829,8 @@ $script:Xaml = @'
           </DockPanel></Border>
         </Grid>
         <ScrollViewer x:Name="HomePage" Grid.Row="1" VerticalScrollBarVisibility="Auto" Focusable="False"><StackPanel Margin="28,0,28,12">
+          <Border x:Name="CameBack" Style="{StaticResource CardBox}" Visibility="Collapsed"><DockPanel><Button x:Name="GoAgain" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="16,0,0,0" Content="See and reapply"/>
+            <StackPanel><TextBlock x:Name="CameBackText" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap"/><TextBlock Text="A Windows update or another program changed them back. Look at the list before you apply." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/></StackPanel></DockPanel></Border>
           <Border Style="{StaticResource CardBox}"><DockPanel><StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" Margin="16,0,0,0"><Button x:Name="GoQuick" Style="{StaticResource Main}" Content="Quick clean"/></StackPanel>
             <StackPanel><TextBlock x:Name="HomeClean" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap"/><TextBlock x:Name="HomeCleanText" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,8"/><Button x:Name="GoClean" Style="{StaticResource Link}" HorizontalAlignment="Left" Margin="-8,0,0,0" Content="See everything that can be cleaned"/></StackPanel></DockPanel></Border>
           <Border Style="{StaticResource CardBox}"><DockPanel><Button x:Name="GoStrip" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="16,0,0,0" Content="Choose what to remove"/>
@@ -1310,12 +1841,14 @@ $script:Xaml = @'
         </StackPanel></ScrollViewer>
         <ScrollViewer x:Name="SettingsPage" Grid.Row="1" VerticalScrollBarVisibility="Auto" Focusable="False" Visibility="Collapsed"><StackPanel Margin="28,0,28,12">
           <Border Style="{StaticResource CardBox}"><DockPanel><Button x:Name="SetDaily" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="16,0,0,0"/><StackPanel><TextBlock Text="Clean every day" FontSize="16" FontWeight="SemiBold"/><TextBlock x:Name="SetDailyText" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/></StackPanel></DockPanel></Border>
+          <Border Style="{StaticResource CardBox}"><DockPanel><StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0"><Button x:Name="ChoiceLoad" Content="Open a file" Margin="0,0,10,0"/><Button x:Name="ChoiceSave" Content="Save to a file"/></StackPanel><StackPanel><TextBlock Text="My choices" FontSize="16" FontWeight="SemiBold"/><TextBlock x:Name="ChoiceText" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/></StackPanel></DockPanel></Border>
           <Border Style="{StaticResource CardBox}"><StackPanel><DockPanel><Button x:Name="KeepAdd" DockPanel.Dock="Right" Margin="16,0,0,0" Content="Add a folder"/><StackPanel><TextBlock Text="Folders to never clean" FontSize="16" FontWeight="SemiBold"/><TextBlock Text="Nothing inside these is ever deleted, whatever you tick." Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/></StackPanel></DockPanel><StackPanel x:Name="KeepList" Margin="0,8,0,0"/></StackPanel></Border>
           <Border Style="{StaticResource CardBox}"><DockPanel><Button x:Name="GetRules" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="16,0,0,0"/><StackPanel><TextBlock Text="Rules for more apps" FontSize="16" FontWeight="SemiBold"/><TextBlock x:Name="GetRulesText" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/></StackPanel></DockPanel></Border>
           <Border Style="{StaticResource CardBox}"><StackPanel><TextBlock Text="What was done" FontSize="16" FontWeight="SemiBold"/><StackPanel x:Name="HistoryList" Margin="0,6,0,0"/></StackPanel></Border>
         </StackPanel></ScrollViewer>
         <Border x:Name="Bar" Grid.Row="2" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="28,12" Visibility="Collapsed"><DockPanel>
           <Button x:Name="Run" DockPanel.Dock="Right" Style="{StaticResource Main}"/><Button x:Name="UndoAll" DockPanel.Dock="Right" Margin="0,0,10,0" Content="Undo everything"/>
+          <Button x:Name="SpaceUp" DockPanel.Dock="Left" Content="Up one level" Visibility="Collapsed"/>
           <Button x:Name="Pick" DockPanel.Dock="Left" Style="{StaticResource Link}" Margin="-8,0,4,0" Content="Select recommended"/><Button x:Name="Clear" DockPanel.Dock="Left" Style="{StaticResource Link}" Content="Clear"/>
           <TextBlock x:Name="Count" VerticalAlignment="Center" Margin="12,0" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"/></DockPanel></Border>
       </Grid>
@@ -1324,7 +1857,7 @@ $script:Xaml = @'
       <TextBlock x:Name="AskTitle" DockPanel.Dock="Top" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap"/>
       <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0"><Button x:Name="AskNo" Margin="0,0,10,0"/><Button x:Name="AskYes" Style="{StaticResource Main}"/></StackPanel>
       <TextBlock x:Name="AskNote" DockPanel.Dock="Bottom" TextWrapping="Wrap" Margin="0,12,0,0"/>
-      <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,10,0,0" Focusable="False"><TextBlock x:Name="AskText" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/></ScrollViewer></DockPanel></Border></Grid>
+      <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,10,0,0" Focusable="False"><StackPanel><TextBlock x:Name="AskText" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/><StackPanel x:Name="AskOptions" Margin="2,6,0,2"/></StackPanel></ScrollViewer></DockPanel></Border></Grid>
   </Grid>
 </Window>
 '@
@@ -1335,7 +1868,7 @@ $script:Sections = [ordered]@{
     'More apps'                 = 'More apps|Community rules for programs you have. Click one to see its files first.'
     'Startup programs'          = 'Starts with Windows|Turn off what you do not need right away. The program itself stays.'
     'Startup off'               = 'Turned off at startup|These no longer start with Windows. The programs are still there.'
-    'Leftovers in the registry' = 'Leftovers of removed programs|Only entries whose program is gone. A backup is saved first.'
+    'Leftovers in the registry' = 'Leftovers of removed programs|Only things whose program is gone. Files go to the Recycle Bin, registry entries are backed up first.'
     'Privacy'                   = 'Privacy|Never selected for you. Clearing cookies signs you out of websites.'
     'Recommended'               = 'Safe for almost everyone|Ads, tracking and apps few people use.'
     'Deep'                      = 'Goes further|Removes features some people do use. Read each line.'
@@ -1346,16 +1879,23 @@ $script:Sections = [ordered]@{
     'Windows features'          = 'Windows features|Extra parts Windows can add.'
     'Turned off by another tool' = 'Turned off by another tool|Windows normally has these on.'
     'Settings and services'     = 'Settings and services|Puts back your old setting, or the Windows default.'
+    'Left behind'               = 'Left behind by what you uninstalled|Look inside before you tick a folder. Folders go to the Recycle Bin.'
+    'Installed programs'        = 'Installed programs|Each one opens its own uninstaller, one after another.'
+    'Needed by others'          = 'Drivers and helper parts|Other programs, games or your hardware need these. Leave them unless you are sure.'
+    'Space'                     = 'Drives|'
+    'Fix'                       = 'Fix a problem|Only run these when something does not work.'
+    'Look'                      = 'Check this PC|These only look, except the virus scan, which also removes threats.'
+    'Care'                      = 'Maintain|Useful from time to time.'
     'Checks and repair'         = 'Tools|'
 }
-$script:ToolIcons = @{ report = 0xE9D9; duplicates = 0xE8C8; scan = 0xE83D; trim = 0xEDA2; disk = 0xEC4E; repair = 0xE90F; apps = 0xE777; dns = 0xE774; uninstall = 0xE71D }
+$script:ToolIcons = @{ report = 0xE9D9; duplicates = 0xE8C8; scan = 0xE83D; trim = 0xEDA2; disk = 0xEC4E; repair = 0xE90F; apps = 0xE777; dns = 0xE774; internet = 0xE701; update = 0xE895; extensions = 0xEA86; icons = 0xE8B9; store = 0xE719; dnsserver = 0xE968; drivers = 0xE74E; uninstall = 0xE71D }
 
 # The catalog names the thing itself ("Location"). On screen it should say what will happen.
 function Get-Label($Item) {
     if ($Item.Level -eq 'Speed and feel' -or $Item.Kind -notin 'app', 'svc', 'task', 'reg', 'feature', 'capability', 'hibernate', 'reserved', 'cleanup') { return $Item.Name }
     $verb = if ($Item.Kind -in 'app', 'feature', 'capability') { 'Remove' } elseif ($Item.Kind -eq 'cleanup') { 'Delete' } else { 'Turn off' }
     $name = $Item.Name
-    $keep = if ($Item.Kind -eq 'app') { '^(?!(Old|Bundled|Store) )' } else { '^(Windows|Copilot|OneDrive|Brave|Chrome|Edge|Xbox|HP|OMEN|PC|Office|Clipchamp|Microsoft|Game Bar|Phone Link|DirectX|NVIDIA|Bing|Wi-Fi|Cortana|AI)\b' }
+    $keep = if ($Item.Kind -eq 'app') { '^(?!(Old|Bundled|Store|Extra) )' } else { '^(Windows|Copilot|OneDrive|Brave|Chrome|Edge|Xbox|HP|OMEN|PC|Office|Clipchamp|Microsoft|Game Bar|Phone Link|DirectX|NVIDIA|Bing|Wi-Fi|Cortana|AI)\b' }
     if ($name -cnotmatch $keep -and $name -cmatch '^[A-Z][a-z]') { $name = $name.Substring(0, 1).ToLower() + $name.Substring(1) }
     "$verb $name"
 }
@@ -1364,7 +1904,12 @@ function Get-UndoText($Item) {
         'app' { 'You can install it again under Add back, if Microsoft still offers it. Data inside the app is lost.' }
         { $_ -in 'files', 'winclean', 'delivery', 'bin', 'cleanup', 'recent' } { 'This cannot be undone.' }
         'startup' { 'You can turn it on again under Add back.' }
+        'program' { if ($Item.Launcher) { 'Opens the program it came from, such as Steam. Finish there.' } else { 'To get it back you need its installer again.' } }
+        'leftdir' { 'You can get it back from the Recycle Bin, unless it is too big for it.' }
         'leftover' { 'A backup file is saved first.' }
+        'leftkey' { 'A backup file is saved first.' }
+        { $_ -in 'shortcut', 'msi' } { 'You can get it back from the Recycle Bin.' }
+        'emptydir' { 'Only folders are deleted. There are no files in them.' }
         { $_ -in 'tool' } { '' }
         default { 'You can undo this under Add back.' }
     }
@@ -1376,6 +1921,9 @@ function Get-DetailLines($Item) {
         'leftover' { ($Item.Targets[0] -split '\|')[1, 2] -join '  ' }
         'startup'  { ($Item.Targets[0] -split '\|', 2)[1] }
         'tool'     { }
+        'program'  { "Runs: $($Item.Targets[0])"; if ($Item.Folder) { "Folder: $($Item.Folder)" } }
+        'leftdir'  { $Item.Targets[0]; foreach ($x in Get-OwnFiles $Item.Targets[0] 0 2 | Sort-Object Length -Descending | Select-Object -First 50) { "$($x.FullName.Substring($Item.Targets[0].Length))  ($(Format-Size $x.Length))" } }
+        'leftkey'  { $Item.Targets[0] -replace '^key\|', '' -replace '\|$', '' }
         default    { foreach ($t in $Item.Targets) { ($t -split '\|')[0] } }
     }
 }
@@ -1404,21 +1952,26 @@ function New-StripWindow {
     $w
 }
 # A question or message inside the window. Returns $true for the main button. Without $No there is only one button.
-function Show-Ask($Title, $Text, $Yes, $No, $Note) {
-    $u = $script:UI
+function Show-Ask($Title, $Text, $Yes, $No, $Note, $Options) {
+    $u = $script:UI; $u.AskOptions.Children.Clear()
+    foreach ($o in $Options) {
+        $b = New-Object Windows.Controls.RadioButton -Property @{ Content = $o; GroupName = 'Ask'; Margin = '0,6,0,0'; VerticalContentAlignment = 'Center'; IsChecked = $u.AskOptions.Children.Count -eq 0 }
+        $b.SetResourceReference([Windows.Controls.Control]::ForegroundProperty, 'Text'); [void]$u.AskOptions.Children.Add($b)
+    }
     $u.AskTitle.Text = $Title; $u.AskText.Text = $Text; $u.AskNote.Text = "$Note"; $u.AskNote.Visibility = if ($Note) { 'Visible' } else { 'Collapsed' }
     $u.AskYes.Content = $Yes; $u.AskNo.Content = "$No"; $u.AskNo.Visibility = if ($No) { 'Visible' } else { 'Collapsed' }
     $script:Answer = $false; $script:AskFrame = New-Object Windows.Threading.DispatcherFrame
     $u.Body.IsEnabled = $false; $u.Dialog.Visibility = 'Visible'; $script:Form.UpdateLayout()
     [void]$(if ($No) { $u.AskNo.Focus() } else { $u.AskYes.Focus() })
     [Windows.Threading.Dispatcher]::PushFrame($script:AskFrame)
+    $script:Picked = -1; for ($n = 0; $n -lt $u.AskOptions.Children.Count; $n++) { if ($u.AskOptions.Children[$n].IsChecked) { $script:Picked = $n } }
     $u.Dialog.Visibility = 'Collapsed'; $u.Body.IsEnabled = $true; $script:AskFrame = $null
     $script:Answer
 }
 function Set-Busy([bool]$On, $Text) {
     $script:Busy = $On; $u = $script:UI
-    foreach ($n in 'NavHome', 'NavClean', 'NavStrip', 'NavBack', 'NavTools', 'NavSettings', 'ListPage', 'HomePage', 'SettingsPage', 'Bar') { $u[$n].IsEnabled = -not $On }
-    $u.Progress.Visibility = if ($On) { 'Visible' } else { 'Hidden' }; $u.Progress.Value = 0
+    foreach ($n in 'NavHome', 'NavClean', 'NavStrip', 'NavBack', 'NavPrograms', 'NavSpace', 'NavTools', 'NavSettings', 'ListPage', 'HomePage', 'SettingsPage', 'Bar') { $u[$n].IsEnabled = -not $On }
+    $u.Progress.Visibility = if ($On) { 'Visible' } else { 'Hidden' }; $u.Progress.Value = 0; $u.Stop.Visibility = 'Collapsed'; $script:StopNow = $false
     if ($Text) { $u.Intro.Text = $Text }
     Step-Window -Now
 }
@@ -1435,7 +1988,12 @@ function New-Row($Item, $Name, $Note, $Section, $Right, [long]$Size, $Warn, $Ico
 function Get-PageRows($Page) {
     switch ($Page) {
         'Clean' { foreach ($i in $script:CleanItems | Where-Object Level -ne 'Checks and repair' | Sort-Object { -$_.Size }) { New-Row $i $i.Name $i.Note $i.Level $(if ($i.Size) { Format-Size $i.Size }) $i.Size } }
-        'Tools' { foreach ($i in $script:CleanItems | Where-Object Kind -eq 'tool') { New-Row $i $i.Name $i.Note $i.Level '' 0 $false ([char][int]$script:ToolIcons[$i.Targets[0]]) } }
+        'Programs' {
+            foreach ($i in $script:LeftBehind) { New-Row $i $i.Name $i.Note $i.Level $(if ($i.Size) { Format-Size $i.Size }) $i.Size }
+            foreach ($i in Get-Programs | Sort-Object Name) { New-Row $i $i.Name $i.Note $i.Level $(if ($i.Size) { Format-Size $i.Size }) $i.Size ($i.Level -eq 'Needed by others') }
+        }
+        'Space' { Get-SpaceRows }
+        'Tools' { foreach ($i in $script:CleanItems | Where-Object Kind -eq 'tool') { New-Row $i $i.Name $i.Note $(switch ($i.Targets[0]) { { $_ -in 'internet', 'update', 'repair', 'icons', 'store', 'dns' } { 'Fix' } { $_ -in 'report', 'duplicates', 'extensions', 'scan', 'disk' } { 'Look' } default { 'Care' } }) '' 0 $false ([char][int]$script:ToolIcons[$i.Targets[0]]) } }
         'Strip' { foreach ($i in $script:Catalog) { if (@(Get-Pending $i).Count) { $weak = $i.Level -eq 'Weakens security'; New-Row $i (Get-Label $i) $i.Note $i.Level $(if ($weak) { 'Less secure' }) 0 $weak } } }
         'Back'  {
             foreach ($i in Get-BackItems) {
@@ -1448,7 +2006,50 @@ function Get-PageRows($Page) {
         }
     }
 }
+# The current folder of the space page, or every drive when nothing was measured yet.
+function Get-SpaceRows {
+    $n = $script:SpaceAt
+    $title = if ($n) { "$($n.Path)|$(Format-Size $n.Size) in $('{0:N0}' -f $n.Files) files" } else { 'Drives|Click a drive to measure it. Nothing is changed or deleted.' }
+    $t, $x = $title -split '\|'; $null = Get-Section 'Space'; $script:SectionCache['Space'] = New-Object WinUlt.Section -Property @{ Title = $t; Text = $x; Key = 'Space' }
+    if (-not $n) {
+        foreach ($d in [IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -in 'Fixed', 'Removable' -and $_.IsReady }) {
+            $used = $d.TotalSize - $d.TotalFreeSpace
+            $r = New-Row ([pscustomobject]@{ Drive = $d.Name }) "Drive $($d.Name.TrimEnd('\')) $($d.VolumeLabel)" "$(Format-Size $d.TotalFreeSpace) free of $(Format-Size $d.TotalSize)" 'Space' "$(Format-Size $used) used" 0 $false ([char]0xEDA2)
+            $r.HasShare = $true; $r.Share = 100 * $used / [Math]::Max([long]1, $d.TotalSize); $r
+        }
+        return
+    }
+    $rest = $n.Size; $shown = 0
+    foreach ($k in $n.Kids) {
+        if ($shown -ge 200 -or $k.Size -le 0) { break }
+        $rest -= $k.Size; $shown++
+        $r = New-Row ([pscustomobject]@{ Node = $k }) $k.Name $(if ($k.IsFile) { 'File' } else { "$('{0:N0}' -f $k.Files) files" }) 'Space' (Format-Size $k.Size) 0 $false ([char]$(if ($k.IsFile) { 0xE8A5 } else { 0xE8B7 }))
+        $r.HasShare = $true; $r.Share = 100 * $k.Size / [Math]::Max([long]1, $n.Size); $r
+    }
+    if ($rest -gt 0) { New-Row ([pscustomobject]@{ Node = $null }) 'Everything smaller' 'Files and folders too small to list' 'Space' (Format-Size $rest) 0 $false ([char]0xE712) }
+}
+# Through Explorer, so nothing opened from here gets admin rights.
+function Open-InExplorer($Path, [switch]$Select) {
+    if ($Select) { Start-Process explorer.exe "/select,`"$Path`"" } elseif ($Path.Length -le 3) { Start-Process explorer.exe $Path } else { Start-Process explorer.exe "`"$Path`"" }
+}
+function Open-Space($Item) {
+    if ($script:Busy) { return }
+    if ($Item.Drive) {
+        Set-Busy $true "Measuring $($Item.Drive)..."; $u = $script:UI; $u.Stop.Content = 'Stop'; $u.Stop.Visibility = 'Visible'
+        try {
+            $used = try { $d = New-Object IO.DriveInfo $Item.Drive; [Math]::Max([long]1, $d.TotalSize - $d.TotalFreeSpace) } catch { 1 }
+            $job = [WinUlt.SpaceScan]::Start($Item.Drive); $script:SpaceJob = $job
+            while (-not $job.Done) { $job.Stop = [bool]$script:StopNow; $u.Intro.Text = "Measuring $($Item.Drive) $('{0:N0}' -f $job.Files) files, $(Format-Size $job.Bytes)"; $u.Progress.Value = [Math]::Min(99, 100 * $job.Bytes / $used); Step-Window -Now; Start-Sleep -Milliseconds 60 }
+            $script:SpaceNote = if ($job.Stop) { 'You stopped early, so sizes are too low.' } elseif ($job.Refused) { "Windows kept $('{0:N0}' -f $job.Refused) folders closed, so their size is missing." } else { '' }
+            if ($job.Error) { throw $job.Error }
+            $script:SpaceAt = $job.Root
+        } catch { [void](Show-Ask 'The drive could not be measured' $_.Exception.Message 'OK') }
+        finally { Set-Busy $false; Show-Page 'Space' }
+    } elseif ($Item.Node -and $Item.Node.IsFile) { Open-InExplorer $Item.Node.Path -Select }
+    elseif ($Item.Node) { $script:SpaceAt = $Item.Node; Show-Page 'Space' }
+}
 function Update-Count {
+    if ($script:Page -eq 'Space') { $script:UI.Count.Text = if ($script:SpaceAt) { $script:SpaceAt.Path } else { '' }; $script:UI.Run.IsEnabled = [bool]$script:SpaceAt; return }
     $on = @($script:Rows | Where-Object On); $size = ($on | Measure-Object Size -Sum).Sum
     $script:UI.Count.Text = if ($on.Count) { "$($on.Count) selected$(if ($size) { ', ' + (Format-Size $size) })" } else { 'Nothing selected' }
     $script:UI.Run.IsEnabled = $on.Count -gt 0; $script:UI.Clear.IsEnabled = $on.Count -gt 0
@@ -1462,7 +2063,7 @@ function Show-Detail($Row) {
     $u.DetailUndo.Text = if ($back) { '' } else { Get-UndoText $i }; $u.DetailUndo.Visibility = if ($u.DetailUndo.Text) { 'Visible' } else { 'Collapsed' }
     $lines = @(Get-DetailLines $i); $u.DetailList.ItemsSource = [string[]]$lines
     $u.DetailHead.Text = if (-not $lines.Count) { '' } elseif ($i.Kind -eq 'files') { "$($i.Count) files, biggest first" } else { 'Exactly what this touches' }
-    $u.DetailRun.Content = switch ($script:Page) { 'Back' { 'Add back only this' } 'Clean' { 'Do only this' } default { 'Apply only this' } }
+    $u.DetailRun.Content = switch ($script:Page) { 'Back' { 'Add back only this' } 'Clean' { 'Do only this' } 'Programs' { if ($i.Kind -eq 'program') { 'Uninstall only this' } else { 'Remove only this' } } default { 'Apply only this' } }
     $u.Detail.Visibility = 'Visible'
 }
 $script:PageText = @{
@@ -1470,13 +2071,15 @@ $script:PageText = @{
     Clean    = @('Clean up', 'Select what to clean. Click a line to see exactly which files it covers.', 'Clean selected')
     Strip    = @('Remove and tweak', 'Select what you want gone or changed. Click a line to see exactly what it touches.', 'Apply selected')
     Back     = @('Add back', 'Everything here is off or missing on this PC. Select what you want again.', 'Add back selected')
+    Programs = @('Uninstall programs', 'Select what you want gone. This app then looks for what was left behind.', 'Uninstall selected')
+    Space    = @('Disk space', 'Click a folder to look inside, or a file to find it in File Explorer.', 'Open in File Explorer')
     Tools    = @('Check and repair', 'Click a tool to run it. You are asked before anything changes.')
     Settings = @('Settings', '')
 }
 function Show-Page($Page) {
     $u = $script:UI; $script:Page = $Page; $text = $script:PageText[$Page]
     $u.Title.Text = $text[0]; $u.Intro.Text = $text[1]; $u.Intro.Visibility = if ($text[1]) { 'Visible' } else { 'Collapsed' }; $u.Big.Text = ''
-    $isList = $Page -in 'Clean', 'Strip', 'Back', 'Tools'
+    $isList = $Page -in 'Clean', 'Strip', 'Back', 'Programs', 'Space', 'Tools'
     $u.ListPage.Visibility = if ($isList) { 'Visible' } else { 'Collapsed' }; $u.HomePage.Visibility = if ($Page -eq 'Home') { 'Visible' } else { 'Collapsed' }
     $u.SettingsPage.Visibility = if ($Page -eq 'Settings') { 'Visible' } else { 'Collapsed' }; $u.Bar.Visibility = if ($isList -and $Page -ne 'Tools') { 'Visible' } else { 'Collapsed' }
     Show-Detail $null
@@ -1484,6 +2087,8 @@ function Show-Page($Page) {
     if ($Page -eq 'Settings') { Update-Settings; return }
     $u.Search.Text = ''; $u.Run.Content = "$($text[2])"
     $u.Pick.Visibility = if ($Page -in 'Clean', 'Strip') { 'Visible' } else { 'Collapsed' }; $u.UndoAll.Visibility = if ($Page -eq 'Back') { 'Visible' } else { 'Collapsed' }
+    $space = $Page -eq 'Space'; $u.Clear.Visibility = if ($space) { 'Collapsed' } else { 'Visible' }; $u.SpaceUp.Visibility = if ($space -and $script:SpaceAt) { 'Visible' } else { 'Collapsed' }
+    if ($space) { if (-not $script:SpaceAt) { $u.Bar.Visibility = 'Collapsed' } elseif ($script:SpaceNote) { $u.Intro.Text = "$($text[1]) $($script:SpaceNote)" } }
     $order = @($script:Sections.Keys)
     $script:Rows = @(Get-PageRows $Page)
     $all = $script:Rows; $list = New-Object 'System.Collections.ObjectModel.ObservableCollection[WinUlt.Row]'
@@ -1493,13 +2098,14 @@ function Show-Page($Page) {
     $view.GroupDescriptions.Add((New-Object Windows.Data.PropertyGroupDescription 'Section'))
     $script:View = $view; $u.List.ItemsSource = $view; $u.List.SelectedIndex = -1
     if ($Page -eq 'Clean') { $u.Big.Text = Format-Size (($script:Rows | Where-Object { $_.Section.Key -ne 'Privacy' } | Measure-Object Size -Sum).Sum) }
-    elseif ($Page -ne 'Tools') { $u.Big.Text = "$($script:Rows.Count)" }
+    elseif ($space) { if ($script:SpaceAt) { $u.Big.Text = Format-Size $script:SpaceAt.Size } }
+    elseif ($Page -ne 'Tools') { $u.Big.Text = "$(@($script:Rows | Where-Object { $_.Section.Key -ne 'Left behind' }).Count)" }
     Update-Search; Update-Count
 }
 function Update-Search {
     $u = $script:UI; $script:Find = $u.Search.Text.Trim(); $u.SearchHint.Visibility = if ($u.Search.Text) { 'Hidden' } else { 'Visible' }
     $script:View.Filter = if ($script:Find) { [Predicate[object]] { param($r) "$($r.Name) $($r.Note)".IndexOf($script:Find, [StringComparison]::OrdinalIgnoreCase) -ge 0 } } else { $null }
-    $u.Empty.Text = if ($script:Find) { "Nothing here matches `"$($script:Find)`"." } else { 'Nothing to do here. This PC is already set up this way.' }
+    $u.Empty.Text = if ($script:Find) { "Nothing here matches `"$($script:Find)`"." } else { $(if ($script:Page -in 'Programs', 'Space') { 'Nothing here.' } else { 'Nothing to do here. This PC is already set up this way.' }) }
     $u.Empty.Visibility = if ($u.List.Items.Count) { 'Collapsed' } else { 'Visible' }
 }
 function New-Line($Left, $Right) {
@@ -1517,6 +2123,7 @@ function Update-Home {
     $u.GoQuick.IsEnabled = $quick -gt 0
     $n = @($script:Catalog | Where-Object { $_.Level -eq 'Recommended' -and @(Get-Pending $_).Count }).Count
     $u.HomeStrip.Text = if ($n) { "$n $(if ($n -eq 1) { 'thing is' } else { 'things are' }) safe to remove" } else { 'All safe removals are done' }
+    $c = @(Get-CameBack).Count; $u.CameBack.Visibility = if ($c) { 'Visible' } else { 'Collapsed' }; $u.CameBackText.Text = "$c of your choices $(if ($c -eq 1) { 'is' } else { 'are' }) no longer in place"
     $u.HomeStats.Children.Clear()
     $os = try { Get-CimInstance Win32_OperatingSystem -Property Caption, BuildNumber, TotalVisibleMemorySize, FreePhysicalMemory } catch { }
     foreach ($d in [IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq 'Fixed' -and $_.IsReady }) { [void]$u.HomeStats.Children.Add((New-Line "Drive $($d.Name.TrimEnd('\')) $($d.VolumeLabel)" "$(Format-Size $d.AvailableFreeSpace) free of $(Format-Size $d.TotalSize)")) }
@@ -1530,6 +2137,8 @@ function Update-Settings {
     $u = $script:UI; $script:Daily = $null -ne (Get-TaskEnabled "\$($script:CleanTask)")
     $u.SetDaily.Content = if ($script:Daily) { 'Turn off' } else { 'Turn on' }
     $u.SetDailyText.Text = if ($script:Daily) { 'On. Runs the everyday cleaning once a day while the PC is idle.' } else { 'Off. Runs the everyday cleaning once a day, only while the PC is idle.' }
+    $n = @($script:Choices).Count; $u.ChoiceSave.IsEnabled = $n -gt 0
+    $u.ChoiceText.Text = if ($n) { "$(Format-Count $n 'thing') you removed or changed. Save this list to do the same on another PC or after installing Windows again." } else { 'Nothing yet. What you apply under Remove and tweak is remembered here. You can also open a file from another PC.' }
     $u.KeepList.Children.Clear()
     foreach ($k in $script:Keep) {
         $b = New-Object Windows.Controls.Button -Property @{ Content = 'Remove'; Tag = $k }; $b.Style = $script:Form.FindResource('Link'); $b.Add_Click({ Save-KeepList @($script:Keep | Where-Object { $_ -ne $this.Tag }); $script:CleanStale = $true; Update-Settings })
@@ -1541,30 +2150,100 @@ function Update-Settings {
     $u.GetRulesText.Text = if ($has) { "Downloaded $((Get-Item -LiteralPath $f).LastWriteTime.ToString('d')). Rules for programs you have are under Clean up, More apps." } else { 'Adds cleaning rules for thousands of programs from the open Winapp2 project on GitHub. Nothing from it is ever selected for you.' }
     $u.HistoryList.Children.Clear()
     $h = @(Get-History); [array]::Reverse($h)
-    if ($h.Count) { foreach ($x in $h | Select-Object -First 15) { [void]$u.HistoryList.Children.Add((New-Line "$($x.When)  $($x.What)" $(if ($x.Freed) { Format-Size $x.Freed } else { "$($x.Count) changes" }))) } } else { [void]$u.HistoryList.Children.Add((New-Line 'Nothing yet.' '')) }
+    if ($h.Count) { foreach ($x in $h | Select-Object -First 15) { [void]$u.HistoryList.Children.Add((New-Line "$($x.When)  $($x.What)" $(if ($x.Freed) { Format-Size $x.Freed } else { Format-Count $x.Count 'change' }))) } } else { [void]$u.HistoryList.Children.Add((New-Line 'Nothing yet.' '')) }
 }
 function Update-Everything($Page, $Part) {
     Set-Busy $true 'Checking this PC...'; $script:UI.Intro.Visibility = 'Visible'; $script:UI.Progress.Value = 15; Step-Window -Now
     try {
-        if ($Part -ne 'clean') { Update-Scan }; $script:UI.Progress.Value = 45; Step-Window -Now
-        if ($Part -ne 'tweaks') { Update-CleanScan; $script:CleanStale = $false } else { $script:CleanStale = $true }
+        if ($Part -ne 'clean') { Start-Questions }
+        if ($Part -ne 'tweaks') { Update-CleanScan; $script:CleanStale = $false } else { $script:CleanStale = $true }; $script:UI.Progress.Value = 60; Step-Window -Now
+        if ($Part -ne 'clean') { Update-Scan; Sync-Choices }
         $script:UI.Progress.Value = 100; Step-Window }
     catch { [void](Show-Ask 'The check did not finish' $_.Exception.Message 'OK') }
-    finally { Set-Busy $false; Show-Page $Page }
+    finally { Set-Busy $false; Show-Page $Page; [GC]::Collect() }
+}
+function Invoke-Programs($Items) {
+    $items = @($Items); if (-not $items.Count -or $script:Busy) { return }
+    $apps = @($items | Where-Object Kind -eq 'program'); $left = @($items | Where-Object Kind -ne 'program')
+    $many = if ($items.Count -eq 1) { 'this' } else { "these $($items.Count) things" }
+    $note = if ($apps.Count) { 'Windows makes a restore point first. Close these programs before you continue.' } else { 'Folders go to the Recycle Bin. One that is too big for it is deleted for good.' }
+    if (-not (Show-Ask "$(if ($apps.Count) { 'Uninstall' } else { 'Remove' }) $many`?" (@($items | ForEach-Object Name) -join "`n") $(if ($apps.Count) { 'Uninstall now' } else { 'Remove now' }) 'Cancel' $note)) { return }
+    $help = @($apps | Where-Object Level -eq 'Needed by others')
+    if ($help.Count -and -not (Show-Ask 'Other programs may stop working' (@($help | ForEach-Object Name) -join "`n") 'Uninstall anyway' 'Cancel' 'Games, programs or your hardware may need these.')) { return }
+    $u = $script:UI; $ok = 0; $bad = @(); $done = @(); $gone = @(); $step = 0
+    Set-Busy $true 'Starting...'
+    try {
+        if ($apps | Where-Object { -not $_.Launcher }) {
+            $u.Intro.Text = 'Making a restore point...'; Step-Window -Now
+            if (-not (New-RestorePoint) -and -not (Show-Ask 'No restore point could be made' 'System Protection is probably turned off in Windows.' 'Continue anyway' 'Cancel' 'Uninstalled programs cannot be undone without it.')) { return }
+        }
+        foreach ($a in $apps) {
+            $u.Intro.Text = "Uninstalling $($a.Name). Follow its own window if one opens."; $u.Progress.Value = 100 * $step++ / $items.Count
+            $script:StopNow = $false; $u.Stop.Content = 'Stop waiting for this one'; $u.Stop.Visibility = 'Visible'; Step-Window -Now
+            try {
+                switch (Invoke-Uninstall $a) {
+                    'gone'     { $ok++; $gone += $a }
+                    'launcher' { $done += "$($a.Name): finish in the window that opened." }
+                    default    { $bad += "$($a.Name): still installed. It was cancelled, or it is still working." }
+                }
+            } catch { $bad += "$($a.Name): $($_.Exception.Message)" }
+        }
+        $u.Stop.Visibility = 'Collapsed'
+        foreach ($l in $left) {
+            $u.Intro.Text = "Removing $($l.Name)"; $u.Progress.Value = 100 * $step++ / $items.Count; Step-Window -Now
+            try { Remove-LeftBehind $l; $ok++; $script:LeftBehind = @($script:LeftBehind | Where-Object Id -ne $l.Id) } catch { $bad += "$($l.Name): $($_.Exception.Message)" }
+        }
+        if ($gone) {
+            $u.Intro.Text = 'Looking for what was left behind...'; Step-Window -Now
+            $rest = @(Get-Programs); $found = @(foreach ($g in $gone) { Get-LeftBehind $g $rest })
+            if ($found) { $script:LeftBehind = @(@($script:LeftBehind) + $found | Where-Object { $_ } | Sort-Object Id -Unique); $done += "Left behind: $(Format-Count $found.Count 'thing'). See the top of the list. Nothing there is selected." }
+        }
+        if ($ok) { Add-History $(if ($apps) { "Uninstalled: $($gone.Count) programs" } else { "Removed: $ok leftovers" }) $ok 0 }
+        if ($bad) { $done += @('', 'Needs a look:') + $bad }
+        [void](Show-Ask $(if ($gone) { "$($gone.Count) uninstalled" } elseif ($ok) { "$ok removed" } elseif ($bad) { 'Did not finish' } else { 'Almost done' }) (($done -join "`n").Trim()) 'OK')
+    } catch { [void](Show-Ask 'It stopped early' $_.Exception.Message 'OK') }
+    finally { $script:CleanStale = $true; Set-Busy $false; Show-Page 'Programs' }
+}
+function Start-Selected($Items) { if ($script:Page -eq 'Programs') { Invoke-Programs $Items } else { Invoke-Selected $Items } }
+# Opens Remove and tweak with these options ticked. The user still has to apply them.
+function Show-Choices($Ids) { $script:UI.NavStrip.IsChecked = $true; Set-Ticks { param($r) $r.Item.Id -in $Ids } }
+function Select-File([switch]$Save) {
+    $d = if ($Save) { New-Object Microsoft.Win32.SaveFileDialog -Property @{ FileName = 'WinUltimate choices.json' } } else { New-Object Microsoft.Win32.OpenFileDialog }
+    $d.Filter = 'WinUltimate choices (*.json)|*.json'; $d.InitialDirectory = [Environment]::GetFolderPath('MyDocuments')
+    if ($d.ShowDialog($script:Form)) { $d.FileName }
+}
+function Open-ChoiceFile {
+    $f = Select-File; if (-not $f) { return }
+    try {
+        $c = Import-Choices $f
+        $n = @($script:Catalog | Where-Object { $_.Id -in $c.Ids -and @(Get-Pending $_).Count }).Count
+        $text = @(if ($n) { "Not in place here: $n of its $(Format-Count $c.Ids.Count 'choice'). You see them selected on the next page. Nothing changes until you apply them." } else { 'Everything in this file is already set up on this PC, or does not fit it.' })
+        if ($c.Weak) { $text += "$($c.Weak) that lower your security were left out." }
+        if ($c.Unknown) { $text += "$($c.Unknown) are not known to this version." }
+        if ((Show-Ask 'Choices opened' ($text -join "`n") $(if ($n) { 'Show me' } else { 'OK' }) $(if ($n) { 'Cancel' })) -and $n) { Show-Choices $c.Ids }
+    } catch { [void](Show-Ask 'That file did not work' $_.Exception.Message 'OK') }
 }
 function Invoke-Selected($Items) {
     $items = @($Items); if (-not $items.Count -or $script:Busy) { return }
     $page = if ($script:Page -eq 'Home') { 'Clean' } else { $script:Page }
     $names = @($items | Select-Object -First 40 | ForEach-Object { $n = if ($page -eq 'Strip') { Get-Label $_ } else { $_.Name }; "$n$(if ($page -eq 'Clean' -and $_.Size) { ' (' + (Format-Size $_.Size) + ')' })" }); if ($items.Count -gt 40) { $names += "... and $($items.Count - 40) more" }
     $many = if ($items.Count -eq 1) { 'this' } else { "these $($items.Count) things" }
-    $note = ''
+    $note = ''; $pick = $null
     switch ($page) {
-        'Clean' { $title = "Clean $many`?"; $yes = 'Clean now'; if ($items | Where-Object Kind -in 'files', 'winclean', 'delivery', 'bin', 'recent', 'cleanup') { $note = 'Deleted files do not go to the Recycle Bin.' } }
+        'Clean' { $title = "Clean $many`?"; $yes = 'Clean now'; if ($items | Where-Object Kind -in 'files', 'winclean', 'delivery', 'bin', 'recent', 'cleanup') { $note = 'Deleted files do not go to the Recycle Bin.' }; if ($items | Where-Object Kind -in 'shortcut', 'msi') { $note = "$note Shortcuts and installer files do.".Trim(); if (-not ($items | Where-Object Kind -in 'files', 'winclean', 'delivery', 'bin', 'recent', 'cleanup')) { $note = 'Files go to the Recycle Bin.' } } }
         'Strip' { $title = "Apply $many`?"; $yes = 'Apply now'; $note = 'Windows makes a restore point first. Removed apps lose the data inside them.' }
         'Back'  { $title = "Add back $many`?"; $yes = 'Add back now'; if ($items | Where-Object Kind -in 'addapp', 'addprogram') { $note = "Apps are downloaded from Microsoft. By continuing you accept their license terms and the Store's terms." } }
-        'Tools' { $title = "$($items[0].Name)?"; $names = @($items[0].Note); $yes = 'Run now'; if ($items[0].Targets[0] -eq 'apps') { $note = 'By continuing you accept the license terms of each app that is updated.' } }
+        'Tools' { $title = "$($items[0].Name)?"; $names = @($items[0].Note); $yes = 'Run now'
+            $note = switch ($items[0].Targets[0]) {
+                'apps' { 'By continuing you accept the license terms of each app that is updated.' }
+                'dnsserver' { $pick = @(Get-DnsOptions); "This company can see which websites your PC looks up. If sites stop loading, your old setting comes back by itself.$(if ($script:PC.Work) { ' On a company PC, internal sites may stop working.' })" }
+                'icons' { 'Open File Explorer windows close. The taskbar disappears for a moment.' }
+                'internet' { "Fixed addresses and DNS servers you set yourself are removed; a backup is saved first. A VPN program may need to be installed again.$(if ($script:PC.Work) { ' Ask your IT department first.' })" }
+                'update' { 'The list of past updates in Windows Settings starts empty again. Installed updates stay.' }
+            } }
     }
-    if (-not (Show-Ask $title ($names -join "`n") $yes 'Cancel' $note)) { return }
+    if ($pick) { $names = @('Used for the connection you are on now.'); $title = 'Choose a DNS server'; $yes = 'Use this' }
+    if (-not (Show-Ask $title ($names -join "`n") $yes 'Cancel' $note $pick)) { return }
     $weak = @(if ($page -eq 'Strip') { $items | Where-Object Level -eq 'Weakens security' })
     if ($weak.Count -and -not (Show-Ask 'This lowers your security' (($weak | ForEach-Object { "$(Get-Label $_): $($_.Note)" }) -join "`n") 'Turn off protection' 'Cancel' 'Only continue if you know why you need this.')) { return }
     $script:Total = [Math]::Max(1, $items.Count); $script:Step = 0
@@ -1575,10 +2254,10 @@ function Invoke-Selected($Items) {
             $script:UI.Intro.Text = 'Making a restore point...'; Step-Window -Now
             if (-not (New-RestorePoint) -and -not (Show-Ask 'No restore point could be made' 'System Protection is probably turned off in Windows.' 'Continue anyway' 'Cancel' 'This app still saves its own undo information.')) { return }
             $r = Invoke-Strip $items $report; Add-History "Removed and tweaked: $($items.Count) items" $r.Changed 0
-            $head = "$($r.Changed) changes made"; $text = 'Restart your PC to finish.'
+            $head = "$(Format-Count $r.Changed 'change') made"; $text = 'Restart your PC to finish.'
         } elseif ($page -eq 'Back') {
             $r = Invoke-AddBack $items $report; Add-History "Added back: $($items.Count) items" $r.Changed 0
-            $head = "$($r.Changed) things added back"; $text = 'Restart your PC to finish.'
+            $head = "$(Format-Count $r.Changed 'thing') added back"; $text = 'Restart your PC to finish.'
         } else {
             $r = Invoke-Clean $items $report
             if ($page -eq 'Clean') { Add-History "Cleaned: $($items.Count) items" $items.Count $r.Freed; $head = if ($r.Freed) { "Freed $(Format-Size $r.Freed)" } else { 'Done' } } else { $head = if ($r.Failed.Count) { 'Did not finish' } else { 'Done' } }
@@ -1596,26 +2275,32 @@ function Invoke-UndoAll {
         $r = Invoke-Undo { param($m) $script:UI.Intro.Text = "Undoing: $m"; Step-Window -Now }
         Add-History 'Undid all changes' $r.Restored 0
         $text = @('Restart your PC to finish.') + $r.Manual; if ($r.Failed.Count) { $text += @('', 'Could not undo:') + $r.Failed }
-        [void](Show-Ask "$($r.Restored) changes undone" ($text -join "`n") 'OK')
+        [void](Show-Ask "$(Format-Count $r.Restored 'change') undone" ($text -join "`n") 'OK')
     } catch { [void](Show-Ask 'It stopped early' $_.Exception.Message 'OK') }
     finally { Update-Everything 'Back' 'tweaks' }
 }
+function Open-Row($Row) { if ($script:Page -eq 'Space') { Open-Space $Row.Item } else { Invoke-Selected $Row.Item } }
 function Initialize-Window {
     $script:Form = New-StripWindow; $script:Busy = $false; $script:Many = $false; $u = $script:UI
-    foreach ($p in 'Home', 'Clean', 'Strip', 'Back', 'Tools', 'Settings') {
+    foreach ($p in 'Home', 'Clean', 'Strip', 'Back', 'Programs', 'Space', 'Tools', 'Settings') {
         $u["Nav$p"].Add_Checked({ if ($script:Busy) { return }; $p = $this.Name.Substring(3); if ($script:CleanStale -and $p -in 'Home', 'Clean') { Update-Everything $p 'clean' } else { Show-Page $p } })
     }
     $u.GoClean.Add_Click({ $script:UI.NavClean.IsChecked = $true }); $u.GoStrip.Add_Click({ $script:UI.NavStrip.IsChecked = $true }); $u.GoBack.Add_Click({ $script:UI.NavBack.IsChecked = $true })
     $u.GoQuick.Add_Click({ Invoke-Selected @($script:CleanItems | Where-Object { $_.Level -eq 'Everyday cleaning' -and $_.Size }) })
     $u.Search.Add_TextChanged({ if ($script:View) { Update-Search } })
     $u.List.Add_SelectionChanged({ if ($script:UI.List.SelectedItem) { Show-Detail $script:UI.List.SelectedItem } })
-    $u.List.Add_PreviewKeyDown({ $r = $script:UI.List.SelectedItem; if ($r -and "$($_.Key)" -in 'Space', 'Return') { if ($r.IsTool) { Invoke-Selected $r.Item } else { $r.On = -not $r.On }; $_.Handled = $true } })
-    $u.List.Add_MouseLeftButtonUp({ $r = $script:UI.List.SelectedItem; if ($r -and $r.IsTool -and $_.OriginalSource.DataContext -eq $r) { $script:UI.List.SelectedIndex = -1; Invoke-Selected $r.Item } })
+    $u.List.Add_PreviewKeyDown({ $r = $script:UI.List.SelectedItem; if ($r -and "$($_.Key)" -in 'Space', 'Return') { if ($r.IsTool) { Open-Row $r } else { $r.On = -not $r.On }; $_.Handled = $true } })
+    $u.List.Add_MouseLeftButtonUp({ $r = $script:UI.List.SelectedItem; if ($r -and $r.IsTool -and $_.OriginalSource.DataContext -eq $r) { $script:UI.List.SelectedIndex = -1; Open-Row $r } })
     $u.DetailClose.Add_Click({ $script:UI.List.SelectedIndex = -1; Show-Detail $null })
-    $u.DetailRun.Add_Click({ if ($script:Current) { Invoke-Selected $script:Current.Item } })
+    $u.DetailRun.Add_Click({ if ($script:Current) { Start-Selected $script:Current.Item } })
     $u.Pick.Add_Click({ $want = if ($script:Page -eq 'Clean') { 'Everyday cleaning' } else { 'Recommended' }; Set-Ticks { param($r) $r.Section.Key -eq $want } })
     $u.Clear.Add_Click({ Set-Ticks { $false } })
-    $u.Run.Add_Click({ Invoke-Selected @($script:Rows | Where-Object On | ForEach-Object Item) })
+    $u.SpaceUp.Add_Click({ if ($script:SpaceAt) { $script:SpaceAt = $script:SpaceAt.Up; Show-Page 'Space' } })
+    $u.Stop.Add_Click({ $script:StopNow = $true })
+    $u.GoAgain.Add_Click({ Show-Choices @(Get-CameBack | ForEach-Object Id) })
+    $u.ChoiceLoad.Add_Click({ Open-ChoiceFile })
+    $u.ChoiceSave.Add_Click({ $f = Select-File -Save; if ($f) { try { Export-Choices $f; [void](Show-Ask 'Choices saved' "$(Format-Count @($script:Choices).Count 'choice') saved in $f. The file holds only a list of option names." 'OK') } catch { [void](Show-Ask 'That did not work' $_.Exception.Message 'OK') } } })
+    $u.Run.Add_Click({ if ($script:Page -eq 'Space') { if ($script:SpaceAt) { Open-InExplorer $script:SpaceAt.Path }; return }; Start-Selected @($script:Rows | Where-Object On | ForEach-Object Item) })
     $u.UndoAll.Add_Click({ Invoke-UndoAll })
     $u.AskYes.Add_Click({ $script:Answer = $true; if ($script:AskFrame) { $script:AskFrame.Continue = $false } }); $u.AskNo.Add_Click({ $script:Answer = $false; if ($script:AskFrame) { $script:AskFrame.Continue = $false } })
     $u.SetDaily.Add_Click({ try { Set-CleanSchedule (-not $script:Daily) } catch { [void](Show-Ask 'That did not work' $_.Exception.Message 'OK') }; Update-Settings })
@@ -1642,6 +2327,7 @@ function Initialize-Window {
 function Show-StripWindow { Initialize-Window; [void]$script:Form.ShowDialog(); $script:Form = $null }
 
 Read-KeepList
+$script:LeftBehind = @(); $script:Choices = @()
 Initialize-Catalog
 Initialize-BackCatalog
 if ($Load) { return }
@@ -1666,11 +2352,7 @@ if ($script:PC.Server -or $script:PC.Build -lt 17763) {
     Add-Type -AssemblyName PresentationFramework
     [void][Windows.MessageBox]::Show('WinUltimate is made for Windows 11 and for Windows 10 version 1809 or newer. Nothing was changed.', 'Bori3Design WinUltimate Utility'); return
 }
-if (-not (Test-Admin)) {
-    try { Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -ArgumentList "-NoProfile -STA -ExecutionPolicy Bypass -File `"$PSCommandPath`"" } catch { 'Admin permission was declined. Nothing changed.' }
-    return
-}
-$signedIn = (Get-CimInstance Win32_ComputerSystem).UserName
+$signedIn = $script:PC.User
 if ($signedIn -and $signedIn -ne [Security.Principal.WindowsIdentity]::GetCurrent().Name) { $script:SkipUserSettings = $true }
 if (Test-Path -LiteralPath $script:DataDir) {
     Protect-DataDir
@@ -1678,7 +2360,7 @@ if (Test-Path -LiteralPath $script:DataDir) {
     $copy = Join-Path $script:DataDir 'WinUltimate.ps1'
     if ($PSCommandPath -ne $copy -and (Test-Path -LiteralPath $copy)) { Copy-Item -LiteralPath $PSCommandPath -Destination $copy -Force }
 }
-try { Show-StripWindow } catch {
+try { Start-Questions; Show-StripWindow } catch {
     # Started without a console, so an error has to be shown in a box.
     Add-Type -AssemblyName PresentationFramework; [void][Windows.MessageBox]::Show("WinUltimate had to stop: $($_.Exception.Message)", 'Bori3Design WinUltimate Utility')
 }
